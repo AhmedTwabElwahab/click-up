@@ -8,7 +8,6 @@ use App\Domains\Hierarchy\Events\HierarchyUpdatedEvent;
 use App\Domains\Hierarchy\Models\Space;
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Http\Controllers\Controller;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -56,7 +55,7 @@ class SpaceController extends Controller
         $space->update($data);
 
         Log::info('Space updated.', ['space_id' => $space->id, 'workspace_id' => $space->workspace_id]);
-        SafeBroadcast::dispatch(new HierarchyUpdatedEvent((int) $space->workspace_id, 'space', (int) $space->id, 'updated', $space->name));
+        event(new HierarchyUpdatedEvent((int) $space->workspace_id, 'space', (int) $space->id, 'updated', $space->name));
 
         return response()->json(['space' => $space]);
     }

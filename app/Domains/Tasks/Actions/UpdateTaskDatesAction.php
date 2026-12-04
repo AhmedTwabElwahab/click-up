@@ -4,7 +4,6 @@ namespace App\Domains\Tasks\Actions;
 
 use App\Domains\Tasks\Events\TaskUpdatedEvent;
 use App\Domains\Tasks\Models\Task;
-use App\Shared\Support\SafeBroadcast;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -33,7 +32,7 @@ class UpdateTaskDatesAction
             'due_date' => $task->due_date?->toIso8601String(),
         ]);
 
-        SafeBroadcast::dispatch(new TaskUpdatedEvent($task));
+        event(new TaskUpdatedEvent($task));
 
         return $task->refresh();
     }

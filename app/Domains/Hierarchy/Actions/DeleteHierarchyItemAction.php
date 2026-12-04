@@ -10,7 +10,6 @@ use App\Domains\Hierarchy\Models\Space;
 use App\Domains\Hierarchy\Models\Status;
 use App\Domains\Hierarchy\Models\TaskList;
 use App\Domains\Tasks\Models\Task;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -39,7 +38,7 @@ class DeleteHierarchyItemAction
             'deleted_tasks' => $deletedTasks,
         ]);
 
-        SafeBroadcast::dispatch(new HierarchyUpdatedEvent($workspaceId, 'list', $listId, 'deleted', $listName));
+        event(new HierarchyUpdatedEvent($workspaceId, 'list', $listId, 'deleted', $listName));
 
         return $deletedTasks;
     }
@@ -70,7 +69,7 @@ class DeleteHierarchyItemAction
             'deleted_tasks' => $deletedTasks,
         ]);
 
-        SafeBroadcast::dispatch(new HierarchyUpdatedEvent($workspaceId, 'folder', $folderId, 'deleted', $folderName));
+        event(new HierarchyUpdatedEvent($workspaceId, 'folder', $folderId, 'deleted', $folderName));
 
         return $deletedTasks;
     }
@@ -103,7 +102,7 @@ class DeleteHierarchyItemAction
             'deleted_tasks' => $deletedTasks,
         ]);
 
-        SafeBroadcast::dispatch(new HierarchyUpdatedEvent($workspaceId, 'space', $spaceId, 'deleted', $spaceName));
+        event(new HierarchyUpdatedEvent($workspaceId, 'space', $spaceId, 'deleted', $spaceName));
 
         return $deletedTasks;
     }

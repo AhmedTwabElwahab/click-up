@@ -92,8 +92,8 @@ class CollaborationDomainTest extends TestCase
 
         Event::assertDispatched(CommentAddedEvent::class, function (CommentAddedEvent $e) use ($workspace, $list, $commentId): bool {
             return $e->comment->id === $commentId
-                && $e->broadcastAs() === 'CommentAdded'
-                && $e->broadcastOn()[0]->name === "private-workspace.{$workspace->id}.list.{$list->id}";
+                && $e->comment->workspace_id === $workspace->id
+                && $e->taskListId === $list->id;
         });
 
         // Coordinates out of 0..100 must fail
@@ -121,7 +121,7 @@ class CollaborationDomainTest extends TestCase
             ->assertJsonPath('comment.is_resolved', true)
             ->assertJsonPath('comment.resolved_by', $reviewer->id);
 
-        Event::assertDispatched(CommentResolvedEvent::class, fn ($e) => $e->broadcastAs() === 'CommentResolved');
+        Event::assertDispatched(CommentResolvedEvent::class, fn (CommentResolvedEvent $e) => $e->comment->id === $commentId && $e->comment->is_resolved === true);
 
         // Projection now reflects unresolved_comments_count = 0
         $projAfter = $this->actingAs($owner)

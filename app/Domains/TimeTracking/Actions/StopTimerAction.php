@@ -6,7 +6,6 @@ use App\Domains\Tasks\Models\Task;
 use App\Domains\TimeTracking\Events\TimerStateChangedEvent;
 use App\Domains\TimeTracking\Models\TimeEntry;
 use App\Models\User;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -46,7 +45,7 @@ class StopTimerAction
             'duration_seconds' => $stopped->duration_seconds,
         ]);
 
-        SafeBroadcast::dispatch(new TimerStateChangedEvent($stopped, 'stopped'));
+        event(new TimerStateChangedEvent($stopped, 'stopped'));
 
         return $stopped->load('user:id,name,email');
     }

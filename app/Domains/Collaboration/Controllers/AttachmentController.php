@@ -52,7 +52,9 @@ class AttachmentController extends Controller
     {
         $path = $attachment->file_path;
         $attachmentId = $attachment->id;
+        $taskId = $attachment->task_id;
         $attachment->delete();
+        Task::where('id', $taskId)->update(['updated_at' => now()]);
 
         if (Storage::disk('local')->exists($path)) {
             Storage::disk('local')->delete($path);

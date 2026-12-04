@@ -68,7 +68,9 @@ class CommentController extends Controller
     public function destroy(TaskComment $comment): JsonResponse
     {
         $commentId = $comment->id;
+        $taskId = $comment->task_id;
         $comment->delete();
+        Task::where('id', $taskId)->update(['updated_at' => now()]);
         Log::info('Comment deleted.', ['comment_id' => $commentId]);
 
         return response()->json(['deleted' => true]);

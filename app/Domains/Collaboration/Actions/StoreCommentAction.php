@@ -7,7 +7,6 @@ use App\Domains\Collaboration\Models\Attachment;
 use App\Domains\Collaboration\Models\TaskComment;
 use App\Domains\Tasks\Models\Task;
 use App\Models\User;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -45,6 +44,7 @@ class StoreCommentAction
             'assigned_to' => $assignedTo,
             'is_resolved' => false,
             'body' => $data['body'],
+            'edited_at' => null,
             'attachment_id' => $attachmentId,
             'pin_x' => $attachmentId ? ($data['pin_x'] ?? null) : null,
             'pin_y' => $attachmentId ? ($data['pin_y'] ?? null) : null,
@@ -58,7 +58,7 @@ class StoreCommentAction
             'is_proofing_pin' => $comment->attachment_id !== null,
         ]);
 
-        SafeBroadcast::dispatch(new CommentAddedEvent($comment));
+        event(new CommentAddedEvent($comment));
 
         return $comment->load(['author:id,name,email', 'assignee:id,name,email', 'resolver:id,name', 'attachment:id,file_name,mime_type']);
     }

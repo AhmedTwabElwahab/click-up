@@ -8,7 +8,6 @@ use App\Domains\Hierarchy\Models\Workspace;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Broadcast;
 use Tests\TestCase;
 
 class AuthAndWorkspaceFlowTest extends TestCase
@@ -81,18 +80,19 @@ class AuthAndWorkspaceFlowTest extends TestCase
             ->postJson('/workspaces/switch', ['workspace_id' => $wsForeign->id])
             ->assertForbidden();
 
-        // Broadcast channel authorization check
+        // Delta-sync authorization check (tenant isolation across workspaces)
         session(['current_workspace_id' => $ws1->id]);
         $space = Space::create(['workspace_id' => $ws1->id, 'name' => 'Core', 'color' => '#6366F1', 'icon' => 'layers', 'order' => 0]);
         $list = app(CreateTaskListAction::class)->execute($space, 'Main List');
         session()->forget('current_workspace_id');
 
-        $channels = Broadcast::getChannels();
-        $callback = $channels['workspace.{workspaceId}.list.{listId}'];
+        $this->actingAs($user)
+            ->getJson("/lists/{$list->id}/sync")
+            ->assertOk();
 
-        $this->assertTrue($callback($user, $ws1->id, $list->id));
-        $this->assertFalse($callback($otherUser, $ws1->id, $list->id));
-        $this->assertFalse($callback($user, $ws2Id, $list->id));
+        $this->actingAs($otherUser)
+            ->getJson("/lists/{$list->id}/sync")
+            ->assertNotFound();
     }
 
     public function test_database_seeder_populates_complete_product_state_idempotently(): void

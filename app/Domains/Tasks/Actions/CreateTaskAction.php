@@ -10,7 +10,6 @@ use App\Domains\Tasks\Models\CustomFieldValue;
 use App\Domains\Tasks\Models\Task;
 use App\Models\User;
 use App\Shared\Support\ActivityRecorder;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -115,7 +114,7 @@ class CreateTaskAction
             'created_by' => $actor->id,
         ]);
 
-        SafeBroadcast::dispatch(new TaskCreatedEvent($task));
+        event(new TaskCreatedEvent($task));
 
         return $task->load(['assignees:id,name,email', 'customFieldValues', 'dependencies', 'subtasks']);
     }

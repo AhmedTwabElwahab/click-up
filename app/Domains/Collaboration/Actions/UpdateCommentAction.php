@@ -5,7 +5,6 @@ namespace App\Domains\Collaboration\Actions;
 use App\Domains\Collaboration\Events\CommentUpdatedEvent;
 use App\Domains\Collaboration\Models\TaskComment;
 use App\Models\User;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\Log;
 
 class UpdateCommentAction
@@ -31,7 +30,7 @@ class UpdateCommentAction
             'user_id' => $actor->id,
         ]);
 
-        SafeBroadcast::dispatch(new CommentUpdatedEvent($comment));
+        event(new CommentUpdatedEvent($comment));
 
         return $comment->load([
             'author:id,name,email',

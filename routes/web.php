@@ -72,8 +72,9 @@ Route::middleware(['auth', 'workspace'])->group(function () {
     Route::patch('/custom-fields/{customField}', [CustomFieldController::class, 'update'])->name('custom-fields.update');
     Route::delete('/custom-fields/{customField}', [CustomFieldController::class, 'destroy'])->name('custom-fields.destroy');
 
-    // Tasks & Single Source of Truth Projection
+    // Tasks & Single Source of Truth Projection + Shared-Hosting Delta Sync
     Route::get('/lists/{list}/projection', [ListViewDataController::class, 'projection'])->name('lists.projection');
+    Route::get('/lists/{list}/sync', [ListViewDataController::class, 'sync'])->name('lists.sync');
     Route::post('/lists/{list}/tasks', [TaskController::class, 'store'])->name('tasks.store');
     Route::patch('/lists/{list}/tasks/reorder', [TaskController::class, 'reorder'])->name('tasks.reorder');
     Route::get('/tasks/{task}', [TaskController::class, 'show'])->name('tasks.show');
@@ -100,5 +101,6 @@ Route::middleware(['auth', 'workspace'])->group(function () {
     Route::post('/tasks/{task}/timer/start', [TimeEntryController::class, 'start'])->middleware('throttle:workspace-mutations')->name('timer.start');
     Route::post('/tasks/{task}/timer/stop', [TimeEntryController::class, 'stop'])->middleware('throttle:workspace-mutations')->name('timer.stop');
     Route::post('/tasks/{task}/time-entries', [TimeEntryController::class, 'storeManual'])->middleware('throttle:workspace-mutations')->name('time-entries.store');
+    Route::patch('/time-entries/{timeEntry}', [TimeEntryController::class, 'update'])->middleware('throttle:workspace-mutations')->name('time-entries.update');
     Route::delete('/time-entries/{timeEntry}', [TimeEntryController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('time-entries.destroy');
 });

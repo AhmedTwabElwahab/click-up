@@ -6,7 +6,6 @@ use App\Domains\Tasks\Models\Task;
 use App\Domains\TimeTracking\Events\TimerStateChangedEvent;
 use App\Domains\TimeTracking\Models\TimeEntry;
 use App\Models\User;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -57,9 +56,9 @@ class StartTimerAction
         ]);
 
         foreach ($stoppedEntries as $stopped) {
-            SafeBroadcast::dispatch(new TimerStateChangedEvent($stopped, 'auto_stopped'));
+            event(new TimerStateChangedEvent($stopped, 'auto_stopped'));
         }
-        SafeBroadcast::dispatch(new TimerStateChangedEvent($newEntry, 'started'));
+        event(new TimerStateChangedEvent($newEntry, 'started'));
 
         return [
             'entry' => $newEntry->load('user:id,name,email'),

@@ -11,7 +11,6 @@ use App\Domains\Hierarchy\Models\Space;
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
@@ -95,8 +94,7 @@ class HierarchyCrudAndCommentEditTest extends TestCase
 
         Event::assertDispatched(HierarchyUpdatedEvent::class, function (HierarchyUpdatedEvent $event) use ($workspace): bool {
             return $event->workspaceId === $workspace->id
-                && $event->broadcastAs() === 'HierarchyUpdated'
-                && $event->broadcastOn()[0]->name === "private-workspace.{$workspace->id}";
+                && $event->action === 'updated';
         });
     }
 
@@ -177,16 +175,9 @@ class HierarchyCrudAndCommentEditTest extends TestCase
 
         Event::assertDispatched(CommentUpdatedEvent::class, function (CommentUpdatedEvent $e) use ($workspace, $list, $comment): bool {
             return $e->comment->id === $comment['id']
-                && $e->broadcastAs() === 'CommentUpdated'
-                && $e->broadcastOn()[0]->name === "private-workspace.{$workspace->id}.list.{$list->id}";
+                && $e->comment->workspace_id === $workspace->id
+                && $e->taskListId === $list->id;
         });
-
-        // Workspace broadcast channel authorization check
-        $outsider = User::factory()->create();
-        $channels = Broadcast::getChannels();
-        $this->assertArrayHasKey('workspace.{workspaceId}', $channels);
-        $this->assertTrue($channels['workspace.{workspaceId}']($member, $workspace->id));
-        $this->assertFalse($channels['workspace.{workspaceId}']($outsider, $workspace->id));
 
         // UI renders Delete confirmation modal & Comment edit markers
         $this->actingAs($owner)

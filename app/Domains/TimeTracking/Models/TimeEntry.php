@@ -70,11 +70,22 @@ class TimeEntry extends Model
             ]];
         }
 
-        if ($hook === 'updated' && $this->getOriginal('ended_at') === null && $this->ended_at !== null) {
-            return [[
-                'event' => 'timer_stopped',
-                'properties' => $props,
-            ]];
+        if ($hook === 'updated') {
+            if ($this->getOriginal('ended_at') === null && $this->ended_at !== null) {
+                return [[
+                    'event' => 'timer_stopped',
+                    'properties' => $props,
+                ]];
+            }
+
+            if (array_intersect(array_keys($this->getChanges()), ['duration_seconds', 'description', 'is_billable']) !== []) {
+                return [[
+                    'event' => 'time_entry_updated',
+                    'properties' => $props,
+                ]];
+            }
+
+            return [];
         }
 
         if ($hook === 'deleted') {

@@ -64,11 +64,9 @@ class TasksDomainTest extends TestCase
         $parentId = $parentRes->json('task.id');
 
         Event::assertDispatched(TaskCreatedEvent::class, function (TaskCreatedEvent $event) use ($workspace, $list, $parentId): bool {
-            $channels = $event->broadcastOn();
-
             return $event->task->id === $parentId
-                && $event->broadcastAs() === 'TaskCreated'
-                && $channels[0]->name === "private-workspace.{$workspace->id}.list.{$list->id}";
+                && $event->task->workspace_id === $workspace->id
+                && $event->task->task_list_id === $list->id;
         });
 
         // 1-level subtask succeeds
@@ -129,7 +127,7 @@ class TasksDomainTest extends TestCase
             ])
             ->assertOk();
 
-        Event::assertDispatched(TaskUpdatedEvent::class, fn ($e) => $e->broadcastAs() === 'TaskUpdated');
+        Event::assertDispatched(TaskUpdatedEvent::class, fn (TaskUpdatedEvent $e) => $e->task->id === $taskA['id']);
 
         // Move task to In Progress status (Kanban drag)
         $inProgressId = $statuses[1]->id;
@@ -142,7 +140,7 @@ class TasksDomainTest extends TestCase
             ->assertOk()
             ->assertJsonPath('task.status_id', $inProgressId);
 
-        Event::assertDispatched(TaskMovedEvent::class, fn ($e) => $e->broadcastAs() === 'TaskMoved');
+        Event::assertDispatched(TaskMovedEvent::class, fn (TaskMovedEvent $e) => $e->task->id === $taskA['id'] && $e->task->status_id === $inProgressId);
 
         // Add dependency (Task B waiting_on Task A)
         $this->actingAs($user)

@@ -61,6 +61,7 @@ export function activityEventLabel(event) {
         timer_started: 'Timer started',
         timer_stopped: 'Timer stopped',
         manual_time_logged: 'Manual time logged',
+        time_entry_updated: 'Time entry updated',
         member_added: 'Member added',
         member_role_updated: 'Role updated',
         member_removed: 'Member removed',
@@ -104,6 +105,8 @@ export function activityActionPhrase(log) {
             return `stopped timer (${formatDurationCompact(props.duration_seconds)}) on`;
         case 'manual_time_logged':
             return `logged ${formatDurationCompact(props.duration_seconds)} manually on`;
+        case 'time_entry_updated':
+            return `updated time entry (${formatDurationCompact(props.duration_seconds)}) on`;
         case 'member_added':
             return `added workspace member (${props.new || 'member'})`;
         case 'member_role_updated':

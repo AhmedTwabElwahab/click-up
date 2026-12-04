@@ -6,12 +6,9 @@ use App\Domains\Hierarchy\Actions\CreateTaskListAction;
 use App\Domains\Hierarchy\Models\Space;
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Models\User;
-use App\Shared\Jobs\RecordActivityJob;
 use App\Shared\Models\ActivityLog;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -50,24 +47,21 @@ class ActivityLogTest extends TestCase
         return [$workspace, $admin, $member, $guest, $space, $list];
     }
 
-    public function test_activity_recording_dispatches_non_blocking_queued_job(): void
+    public function test_activity_recording_persists_non_blocking_via_laravel_defer_without_queue_jobs(): void
     {
-        $this->assertTrue(is_subclass_of(RecordActivityJob::class, ShouldQueue::class));
-
-        [$workspace, $admin, , , , $list] = $this->bootstrapWorkspace('queued-job');
-
-        Queue::fake([RecordActivityJob::class]);
+        [$workspace, $admin, , , , $list] = $this->bootstrapWorkspace('deferred-log');
 
         $this->actingAs($admin)
             ->postJson("/lists/{$list->id}/tasks", ['title' => 'Async Logged Task'])
             ->assertCreated();
 
-        Queue::assertPushed(RecordActivityJob::class, function (RecordActivityJob $job) use ($workspace): bool {
-            return $job->workspaceId === $workspace->id
-                && $job->subjectType === 'Task'
-                && $job->subjectTitle === 'Async Logged Task'
-                && $job->event === 'created';
-        });
+        $this->assertDatabaseHas('activity_logs', [
+            'workspace_id' => $workspace->id,
+            'subject_type' => 'Task',
+            'subject_title' => 'Async Logged Task',
+            'event' => 'created',
+        ]);
+        $this->assertDatabaseCount('jobs', 0);
     }
 
     public function test_activity_logs_capture_all_four_domains_and_survive_deletion(): void

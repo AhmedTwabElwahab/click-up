@@ -33,7 +33,6 @@ export default defineConfig({
                     if (id.includes('node_modules/@fullcalendar')) return 'vendor-fullcalendar';
                     if (id.includes('node_modules/frappe-gantt')) return 'vendor-gantt';
                     if (id.includes('node_modules/sortablejs')) return 'vendor-sortable';
-                    if (id.includes('node_modules/pusher-js') || id.includes('node_modules/laravel-echo')) return 'vendor-realtime';
                     if (id.includes('node_modules/alpinejs')) return 'vendor-alpine';
                     return undefined;
                 },

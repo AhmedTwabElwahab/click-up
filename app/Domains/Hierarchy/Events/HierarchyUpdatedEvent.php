@@ -2,15 +2,12 @@
 
 namespace App\Domains\Hierarchy\Events;
 
-use Illuminate\Broadcasting\InteractsWithSockets;
-use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
-class HierarchyUpdatedEvent implements ShouldBroadcastNow
+class HierarchyUpdatedEvent
 {
-    use Dispatchable, InteractsWithSockets, SerializesModels;
+    use Dispatchable, SerializesModels;
 
     public function __construct(
         public int $workspaceId,
@@ -19,27 +16,4 @@ class HierarchyUpdatedEvent implements ShouldBroadcastNow
         public string $action,
         public ?string $name = null,
     ) {}
-
-    public function broadcastOn(): array
-    {
-        return [
-            new PrivateChannel("workspace.{$this->workspaceId}"),
-        ];
-    }
-
-    public function broadcastAs(): string
-    {
-        return 'HierarchyUpdated';
-    }
-
-    public function broadcastWith(): array
-    {
-        return [
-            'workspace_id' => $this->workspaceId,
-            'entity_type' => $this->entityType,
-            'entity_id' => $this->entityId,
-            'action' => $this->action,
-            'name' => $this->name,
-        ];
-    }
 }

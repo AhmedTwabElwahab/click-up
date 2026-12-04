@@ -10,7 +10,6 @@ use App\Domains\Hierarchy\Models\Space;
 use App\Domains\Hierarchy\Models\TaskList;
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Http\Controllers\Controller;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -47,7 +46,7 @@ class TaskListController extends Controller
         $list->update($data);
 
         Log::info('TaskList updated.', ['task_list_id' => $list->id, 'workspace_id' => $list->workspace_id]);
-        SafeBroadcast::dispatch(new HierarchyUpdatedEvent((int) $list->workspace_id, 'list', (int) $list->id, 'updated', $list->name));
+        event(new HierarchyUpdatedEvent((int) $list->workspace_id, 'list', (int) $list->id, 'updated', $list->name));
 
         return response()->json(['list' => $list]);
     }

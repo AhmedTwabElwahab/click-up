@@ -32,6 +32,7 @@ class ActivityLogController extends Controller
         'timer_started',
         'timer_stopped',
         'manual_time_logged',
+        'time_entry_updated',
         'member_added',
         'member_role_updated',
         'member_removed',

@@ -5,7 +5,6 @@ namespace App\Domains\Tasks\Actions;
 use App\Domains\Hierarchy\Models\TaskList;
 use App\Domains\Tasks\Events\TaskMovedEvent;
 use App\Domains\Tasks\Models\Task;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -42,7 +41,7 @@ class ReorderTasksAction
         ]);
 
         if ($firstTask) {
-            SafeBroadcast::dispatch(new TaskMovedEvent($firstTask));
+            event(new TaskMovedEvent($firstTask));
         }
     }
 }

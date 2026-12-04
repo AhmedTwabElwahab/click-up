@@ -9,7 +9,6 @@ use App\Domains\Hierarchy\Models\Folder;
 use App\Domains\Hierarchy\Models\Space;
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Http\Controllers\Controller;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -45,7 +44,7 @@ class FolderController extends Controller
         $folder->update($data);
 
         Log::info('Folder updated.', ['folder_id' => $folder->id, 'workspace_id' => $folder->workspace_id]);
-        SafeBroadcast::dispatch(new HierarchyUpdatedEvent((int) $folder->workspace_id, 'folder', (int) $folder->id, 'updated', $folder->name));
+        event(new HierarchyUpdatedEvent((int) $folder->workspace_id, 'folder', (int) $folder->id, 'updated', $folder->name));
 
         return response()->json(['folder' => $folder]);
     }

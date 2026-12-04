@@ -32,7 +32,7 @@ if not exist "public\build\manifest.json" (
 )
 
 :: 3. Ensure database migrations are up to date
-echo [1/4] Checking database migrations...
+echo [1/2] Checking database migrations...
 php artisan migrate --no-interaction
 if errorlevel 1 (
     echo.
@@ -42,33 +42,25 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: 4. Start Laravel HTTP Server, Queue Worker, and Reverb WebSockets
-echo [2/4] Starting Laravel Web Server on http://127.0.0.1:8000 ...
+:: 4. Start Laravel HTTP Server (Zero background daemons: uses Laravel 11 defer() + Alpine Delta-Polling)
+echo [2/2] Starting Laravel Web Server on http://127.0.0.1:8000 ...
 start "ClickUp - Laravel Server" /D "%~dp0" cmd /k php artisan serve --host=127.0.0.1 --port=8000
-
-echo [3/4] Starting Queue Worker (Activity Log & Jobs)...
-start "ClickUp - Queue Worker" /D "%~dp0" cmd /k php artisan queue:work database --sleep=2 --tries=3
-
-echo [4/4] Starting Laravel Reverb (Real-Time WebSockets)...
-start "ClickUp - Reverb Server" /D "%~dp0" cmd /k php artisan reverb:start --host=127.0.0.1 --port=8080
 
 timeout /t 2 /nobreak >nul
 start "" "http://127.0.0.1:8000"
 
 echo.
 echo ============================================================
-echo   Project is running!
+echo   Project is running! (Zero-Daemon Shared Hosting Mode)
 echo   URL:         http://127.0.0.1:8000
 echo   Demo Admin:  admin@clickup.local  /  password
 echo   Demo Member: sara@clickup.local   /  password
 echo ============================================================
 echo.
-echo Press any key to STOP all 3 services (or close this window to keep running)...
+echo Press any key to STOP the server (or close this window to keep running)...
 pause >nul
 
-echo Stopping ClickUp services...
+echo Stopping ClickUp server...
 taskkill /FI "WINDOWTITLE eq ClickUp - Laravel Server*" /T /F >nul 2>&1
-taskkill /FI "WINDOWTITLE eq ClickUp - Queue Worker*" /T /F >nul 2>&1
-taskkill /FI "WINDOWTITLE eq ClickUp - Reverb Server*" /T /F >nul 2>&1
 echo Done.
 timeout /t 2 /nobreak >nul

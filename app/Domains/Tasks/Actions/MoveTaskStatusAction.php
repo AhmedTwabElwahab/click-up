@@ -5,7 +5,6 @@ namespace App\Domains\Tasks\Actions;
 use App\Domains\Hierarchy\Models\Status;
 use App\Domains\Tasks\Events\TaskMovedEvent;
 use App\Domains\Tasks\Models\Task;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -52,7 +51,7 @@ class MoveTaskStatusAction
             'order' => $task->order,
         ]);
 
-        SafeBroadcast::dispatch(new TaskMovedEvent($task));
+        event(new TaskMovedEvent($task));
 
         return $task;
     }

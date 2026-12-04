@@ -8,7 +8,6 @@ let sortableModulePromise = null;
 let calendarModulePromise = null;
 let ganttModulePromise = null;
 let proofingModulePromise = null;
-let echoModulePromise = null;
 
 function loadSortable() {
     sortableModulePromise ??= import('sortablejs').then((m) => m.default);
@@ -30,16 +29,6 @@ function loadProofingModule() {
     return proofingModulePromise;
 }
 
-function loadEchoClient() {
-    if (window.Echo) return Promise.resolve(window.Echo);
-    if (!import.meta.env.VITE_REVERB_APP_KEY) return Promise.resolve(null);
-    echoModulePromise ??= import('../echo').then((m) => {
-        window.Echo = m.createEchoClient();
-        return window.Echo;
-    });
-    return echoModulePromise;
-}
-
 function computeRelativePin(event, surfaceEl) {
     const rect = surfaceEl.getBoundingClientRect();
     if (!rect.width || !rect.height) return { x: 50, y: 50 };
@@ -55,9 +44,8 @@ export default function listWorkspaceComponent(config) {
     let calendarInstance = null;
     let ganttInstance = null;
     let sortableInstances = [];
-    let echoChannelName = null;
-    let workspaceEchoChannelName = null;
-    let reloadDebounceTimer = null;
+    let pollInterval = null;
+    let visibilityChangeHandler = null;
     let timerTickInterval = null;
     let activePdfDoc = null;
 
@@ -102,6 +90,12 @@ export default function listWorkspaceComponent(config) {
         tasks: [],
         activeTimer: null,
         nowTimestamp: Date.now(),
+
+        // Shared-Hosting Smart Delta-Polling state
+        lastSyncAt: null,
+        lastStateHash: null,
+        isDragging: false,
+        syncInFlight: false,
 
         // UI Modals & Forms
         expandedTasks: {},
@@ -148,7 +142,12 @@ export default function listWorkspaceComponent(config) {
         newSubtaskInput: '',
         newDep: { depends_on_task_id: '', type: 'waiting_on' },
         newComment: { body: '', assigned_to: '' },
-        manualTime: { hours: 0, minutes: 30, description: '', is_billable: false },
+        manualTime: { hours: 0, minutes: 30, date: new Date().toISOString().slice(0, 10), description: '', is_billable: false },
+        editingTimeEntryId: null,
+        editingTimeForm: { hours: 0, minutes: 0, description: '', is_billable: false },
+        savingTimeEdit: false,
+        confirmDeleteTimeEntryId: null,
+        deletingTimeEntryId: null,
         uploadingAttachment: false,
 
         // Proofing Viewer state (Step 3 — Page 6)
@@ -180,7 +179,7 @@ export default function listWorkspaceComponent(config) {
                 await this.selectList(this.activeListId);
             }
 
-            this.subscribeToWorkspaceChannel();
+            this.startSmartPolling();
 
             const params = new URLSearchParams(window.location.search);
             const linkedTaskId = Number(params.get('task'));
@@ -254,12 +253,8 @@ export default function listWorkspaceComponent(config) {
 
         destroy() {
             if (timerTickInterval) clearInterval(timerTickInterval);
+            this.stopSmartPolling();
             this.cleanupViews();
-            this.leaveEchoChannel();
-            if (workspaceEchoChannelName && window.Echo) {
-                try { window.Echo.leave(workspaceEchoChannelName); } catch {}
-                workspaceEchoChannelName = null;
-            }
         },
 
         // Helpers
@@ -517,11 +512,12 @@ export default function listWorkspaceComponent(config) {
         // Projection & Views Lifecycle
         async selectList(listId) {
             this.activeListId = Number(listId);
+            this.lastSyncAt = null;
+            this.lastStateHash = null;
             this.selectedTask = null;
             this.inlineAddStatusId = null;
             this.closeProofing();
             await this.fetchProjection();
-            this.subscribeToListChannel();
         },
 
         async fetchProjection(silent = false) {
@@ -535,6 +531,8 @@ export default function listWorkspaceComponent(config) {
                 this.members = data.members || [];
                 this.tasks = data.tasks || [];
                 this.activeTimer = data.active_timer || null;
+                this.lastSyncAt = data.server_timestamp || new Date().toISOString();
+                this.lastStateHash = data.state_hash || null;
                 if (typeof data.workspace_unresolved_comments_count === 'number') {
                     this.totalUnresolvedCommentsCount = data.workspace_unresolved_comments_count;
                 }
@@ -661,14 +659,21 @@ export default function listWorkspaceComponent(config) {
                     ghostClass: 'sortable-ghost',
                     chosenClass: 'sortable-chosen',
                     draggable: '[data-task-card]',
+                    onStart: () => {
+                        this.isDragging = true;
+                    },
                     onEnd: async (evt) => {
-                        const taskId = Number(evt.item.dataset.taskId);
-                        const targetStatusId = Number(evt.to.dataset.statusId);
-                        const orderedIds = Array.from(evt.to.querySelectorAll('[data-task-card]'))
-                            .map((el) => Number(el.dataset.taskId));
-                        const newIndex = orderedIds.indexOf(taskId);
+                        try {
+                            const taskId = Number(evt.item.dataset.taskId);
+                            const targetStatusId = Number(evt.to.dataset.statusId);
+                            const orderedIds = Array.from(evt.to.querySelectorAll('[data-task-card]'))
+                                .map((el) => Number(el.dataset.taskId));
+                            const newIndex = orderedIds.indexOf(taskId);
 
-                        await this.moveTask(taskId, targetStatusId, newIndex >= 0 ? newIndex : 0, orderedIds);
+                            await this.moveTask(taskId, targetStatusId, newIndex >= 0 ? newIndex : 0, orderedIds);
+                        } finally {
+                            this.isDragging = false;
+                        }
                     },
                 });
                 sortableInstances.push(instance);
@@ -686,75 +691,225 @@ export default function listWorkspaceComponent(config) {
                     animation: 150,
                     ghostClass: 'sortable-ghost',
                     draggable: '[data-task-row]',
+                    onStart: () => {
+                        this.isDragging = true;
+                    },
                     onEnd: async (evt) => {
-                        const taskId = Number(evt.item.dataset.taskId);
-                        const targetStatusId = Number(evt.to.dataset.statusId);
-                        if (!targetStatusId) return;
-                        const orderedIds = Array.from(evt.to.querySelectorAll('[data-task-row]'))
-                            .map((el) => Number(el.dataset.taskId));
-                        const newIndex = orderedIds.indexOf(taskId);
+                        try {
+                            const taskId = Number(evt.item.dataset.taskId);
+                            const targetStatusId = Number(evt.to.dataset.statusId);
+                            if (!targetStatusId) return;
+                            const orderedIds = Array.from(evt.to.querySelectorAll('[data-task-row]'))
+                                .map((el) => Number(el.dataset.taskId));
+                            const newIndex = orderedIds.indexOf(taskId);
 
-                        await this.moveTask(taskId, targetStatusId, newIndex >= 0 ? newIndex : 0, orderedIds);
+                            await this.moveTask(taskId, targetStatusId, newIndex >= 0 ? newIndex : 0, orderedIds);
+                        } finally {
+                            this.isDragging = false;
+                        }
                     },
                 });
                 sortableInstances.push(instance);
             });
         },
 
-        // Real-Time Laravel Reverb Subscription (Lazy-Loaded)
-        leaveEchoChannel() {
-            if (echoChannelName && window.Echo) {
-                try {
-                    window.Echo.leave(echoChannelName);
-                } catch {}
-                echoChannelName = null;
+        // Shared-Hosting Smart Delta-Polling (7s interval, 204 zero-overhead when idle, Visibility & Drag Guard)
+        stopSmartPolling() {
+            if (pollInterval) {
+                clearInterval(pollInterval);
+                pollInterval = null;
+            }
+            if (visibilityChangeHandler) {
+                document.removeEventListener('visibilitychange', visibilityChangeHandler);
+                visibilityChangeHandler = null;
             }
         },
 
-        async subscribeToListChannel() {
-            this.leaveEchoChannel();
-            if (!this.currentWorkspace?.id || !this.activeListId) return;
+        startSmartPolling() {
+            this.stopSmartPolling();
 
-            const targetListId = this.activeListId;
-            const echo = await loadEchoClient();
-            if (!echo || Number(this.activeListId) !== Number(targetListId)) return;
+            pollInterval = setInterval(() => {
+                this.pollListDelta();
+            }, 7000);
 
-            echoChannelName = `workspace.${this.currentWorkspace.id}.list.${this.activeListId}`;
-            const scheduleRefresh = () => {
-                clearTimeout(reloadDebounceTimer);
-                reloadDebounceTimer = setTimeout(async () => {
-                    await this.fetchProjection(true);
-                    if (this.selectedTask) {
-                        await this.refreshSelectedTask();
-                    }
-                }, 250);
+            visibilityChangeHandler = () => {
+                if (!document.hidden) {
+                    this.pollListDelta();
+                }
             };
-
-            echo.private(echoChannelName)
-                .listen('.TaskCreated', scheduleRefresh)
-                .listen('.TaskUpdated', scheduleRefresh)
-                .listen('.TaskMoved', scheduleRefresh)
-                .listen('.CommentAdded', scheduleRefresh)
-                .listen('.CommentUpdated', scheduleRefresh)
-                .listen('.CommentResolved', scheduleRefresh)
-                .listen('.TimerToggled', scheduleRefresh);
+            document.addEventListener('visibilitychange', visibilityChangeHandler);
         },
 
-        async subscribeToWorkspaceChannel() {
-            if (!this.currentWorkspace?.id) return;
-            const echo = await loadEchoClient();
-            if (!echo) return;
-
-            if (workspaceEchoChannelName) {
-                try { echo.leave(workspaceEchoChannelName); } catch {}
+        async pollListDelta() {
+            if (document.hidden || this.isDragging || this.syncInFlight || !this.activeListId || !this.lastSyncAt) {
+                return;
             }
 
-            workspaceEchoChannelName = `workspace.${this.currentWorkspace.id}`;
-            echo.private(workspaceEchoChannelName)
-                .listen('.HierarchyUpdated', async () => {
+            const targetListId = Number(this.activeListId);
+            this.syncInFlight = true;
+
+            try {
+                const qs = new URLSearchParams({ since: this.lastSyncAt });
+                if (this.lastStateHash) {
+                    qs.set('hash', this.lastStateHash);
+                }
+
+                const res = await fetch(`/lists/${targetListId}/sync?${qs.toString()}`, {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                });
+
+                // Ignore stale responses if the user switched lists mid-request
+                if (Number(this.activeListId) !== targetListId) return;
+
+                // 204 No Content -> 0 bytes, zero DOM churn
+                if (res.status === 204) return;
+
+                if (res.status === 404) {
                     await this.refreshSpaces();
                     await this.ensureActiveListExists();
+                    return;
+                }
+
+                if (!res.ok) return;
+
+                const delta = await res.json();
+                await this.applySyncDelta(delta);
+            } catch {
+                // Silent resilience on transient network blips
+            } finally {
+                this.syncInFlight = false;
+            }
+        },
+
+        async applySyncDelta(delta) {
+            if (!delta) return;
+
+            this.lastSyncAt = delta.server_timestamp || this.lastSyncAt;
+            this.lastStateHash = delta.state_hash || this.lastStateHash;
+            this.activeTimer = delta.active_timer || null;
+
+            if (typeof delta.workspace_unresolved_comments_count === 'number') {
+                this.totalUnresolvedCommentsCount = delta.workspace_unresolved_comments_count;
+            }
+
+            if (delta.list && this.activeList && delta.list.name !== this.activeList.name) {
+                this.activeList = { ...this.activeList, ...delta.list };
+                this.refreshSpaces().catch(() => {});
+            }
+
+            let structureChanged = false;
+            if (Array.isArray(delta.statuses)) {
+                const nextSig = JSON.stringify(delta.statuses.map((s) => [s.id, s.name, s.color, s.type, s.order]));
+                const curSig = JSON.stringify(this.statuses.map((s) => [s.id, s.name, s.color, s.type, s.order]));
+                if (nextSig !== curSig) {
+                    this.statuses = delta.statuses;
+                    structureChanged = true;
+                }
+            }
+
+            if (Array.isArray(delta.custom_fields)) {
+                const nextSig = JSON.stringify(delta.custom_fields.map((f) => [f.id, f.name, f.type, f.order]));
+                const curSig = JSON.stringify(this.customFields.map((f) => [f.id, f.name, f.type, f.order]));
+                if (nextSig !== curSig) {
+                    this.customFields = delta.custom_fields;
+                    structureChanged = true;
+                }
+            }
+
+            const existingIds = new Set((delta.existing_task_ids || []).map((id) => Number(id)));
+            const updatedById = new Map((delta.updated_tasks || []).map((t) => [Number(t.id), t]));
+            let tasksChanged = false;
+
+            const mergedTasks = [];
+            for (const existing of this.tasks) {
+                const id = Number(existing.id);
+                if (!existingIds.has(id)) {
+                    tasksChanged = true;
+                    continue;
+                }
+                if (updatedById.has(id)) {
+                    mergedTasks.push(updatedById.get(id));
+                    updatedById.delete(id);
+                    tasksChanged = true;
+                } else {
+                    mergedTasks.push(existing);
+                }
+            }
+
+            for (const createdTask of updatedById.values()) {
+                mergedTasks.push(createdTask);
+                tasksChanged = true;
+            }
+
+            if (tasksChanged) {
+                mergedTasks.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+                this.tasks = mergedTasks;
+                this.syncSidebarListCount(this.activeListId, this.tasks.length);
+            }
+
+            // Remount heavy visual views only when data actually changed and user is not mid-drag
+            if ((tasksChanged || structureChanged) && !this.isDragging) {
+                if (this.activeView === 'calendar' || this.activeView === 'gantt' || structureChanged) {
+                    this.$nextTick(() => this.mountActiveView());
+                }
+            }
+
+            // Non-disruptive sync for currently open Task Detail Modal (never clobbers open inputs or edits)
+            if (this.selectedTask?.id) {
+                const openId = Number(this.selectedTask.id);
+                const parentId = this.selectedTask.parent_id ? Number(this.selectedTask.parent_id) : openId;
+
+                if (!existingIds.has(parentId)) {
+                    this.selectedTask = null;
+                    this.closeProofing();
+                    this.notify('This task was removed.', 'error');
+                    return;
+                }
+
+                const deltaTouchedOpen = (delta.updated_tasks || []).some((t) => Number(t.id) === parentId);
+                if (deltaTouchedOpen) {
+                    await this.refreshSelectedTaskNonDisruptive();
+                }
+            }
+        },
+
+        async refreshSelectedTaskNonDisruptive() {
+            if (!this.selectedTask?.id) return;
+            try {
+                const res = await fetch(`/tasks/${this.selectedTask.id}`, {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
                 });
+                if (!res.ok) return;
+                const payload = await res.json();
+                if (!payload?.task || Number(this.selectedTask?.id) !== Number(payload.task.id)) return;
+
+                const activeTag = document.activeElement?.tagName;
+                const userTypingInInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+                const hasActiveInlineEdit = Boolean(this.editingCommentId || this.editingTimeEntryId);
+
+                if (userTypingInInput || hasActiveInlineEdit) {
+                    // Only merge live lists & counters; preserve taskForm and active text inputs
+                    this.selectedTask = {
+                        ...this.selectedTask,
+                        comments: payload.task.comments,
+                        attachments: payload.task.attachments,
+                        time_entries: payload.task.time_entries,
+                        subtasks: payload.task.subtasks,
+                        dependencies: payload.task.dependencies,
+                        assignees: payload.task.assignees,
+                    };
+                } else {
+                    this.hydrateSelectedTask(payload.task);
+                }
+
+                if (this.taskRightTab === 'activity') {
+                    await this.loadTaskActivity(this.selectedTask.id);
+                }
+            } catch {
+                // Silent resilience
+            }
         },
 
         findFirstAvailableListId() {
@@ -805,7 +960,8 @@ export default function listWorkspaceComponent(config) {
                 this.statuses = [];
                 this.customFields = [];
                 this.selectedTask = null;
-                this.leaveEchoChannel();
+                this.lastSyncAt = null;
+                this.lastStateHash = null;
             }
         },
 
@@ -1558,6 +1714,26 @@ export default function listWorkspaceComponent(config) {
         },
 
         // Time Tracking (Task-Level Only)
+        canModifyTimeEntry(entry) {
+            if (!entry || !entry.ended_at) return false;
+            return Number(entry.user_id) === Number(this.user?.id) || Boolean(this.user?.can_manage_members);
+        },
+
+        formatHoursMinutes(totalSeconds) {
+            const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+            const h = Math.floor(sec / 3600);
+            const m = Math.floor((sec % 3600) / 60);
+            if (h > 0 && m > 0) return `${h}h ${m}m`;
+            if (h > 0) return `${h}h`;
+            if (m > 0) return `${m}m`;
+            return `${sec}s`;
+        },
+
+        userInitials(name) {
+            const parts = String(name || 'U').trim().split(/\s+/);
+            return parts.slice(0, 2).map((p) => p[0]?.toUpperCase() || '').join('') || 'U';
+        },
+
         async startTimer(taskId) {
             const res = await this.api(`/tasks/${taskId}/timer/start`, {
                 method: 'POST',
@@ -1578,10 +1754,10 @@ export default function listWorkspaceComponent(config) {
 
         async addManualTimeEntry() {
             if (!this.selectedTask) return;
-            const durationSeconds = (Number(this.manualTime.hours || 0) * 3600)
-                + (Number(this.manualTime.minutes || 0) * 60);
+            const hours = Math.max(0, Number(this.manualTime.hours || 0));
+            const minutes = Math.max(0, Number(this.manualTime.minutes || 0));
 
-            if (durationSeconds <= 0) {
+            if ((hours * 3600) + (minutes * 60) <= 0) {
                 this.notify('Enter hours or minutes greater than 0', 'error');
                 return;
             }
@@ -1589,23 +1765,85 @@ export default function listWorkspaceComponent(config) {
             await this.api(`/tasks/${this.selectedTask.id}/time-entries`, {
                 method: 'POST',
                 body: JSON.stringify({
-                    duration_seconds: durationSeconds,
+                    hours,
+                    minutes,
+                    date: this.manualTime.date || null,
                     description: this.manualTime.description || null,
                     is_billable: Boolean(this.manualTime.is_billable),
                 }),
             });
 
-            this.manualTime = { hours: 0, minutes: 30, description: '', is_billable: false };
+            this.manualTime = {
+                hours: 0,
+                minutes: 30,
+                date: new Date().toISOString().slice(0, 10),
+                description: '',
+                is_billable: false,
+            };
+            this.showManualTimeForm = false;
+            this.showTimeEntriesList = true;
             await this.refreshSelectedTask();
             await this.fetchProjection(true);
             this.notify('Time logged');
         },
 
+        startEditTimeEntry(entry) {
+            if (!this.canModifyTimeEntry(entry)) return;
+            this.confirmDeleteTimeEntryId = null;
+            const totalMin = Math.max(1, Math.round((Number(entry.duration_seconds) || 0) / 60));
+            this.editingTimeEntryId = entry.id;
+            this.editingTimeForm = {
+                hours: Math.floor(totalMin / 60),
+                minutes: totalMin % 60,
+                description: entry.description || '',
+                is_billable: Boolean(entry.is_billable),
+            };
+        },
+
+        cancelEditTimeEntry() {
+            this.editingTimeEntryId = null;
+        },
+
+        async saveEditTimeEntry(entry) {
+            const hours = Math.max(0, Number(this.editingTimeForm.hours || 0));
+            const minutes = Math.max(0, Number(this.editingTimeForm.minutes || 0));
+            if ((hours * 3600) + (minutes * 60) <= 0) {
+                this.notify('Duration must be greater than 0', 'error');
+                return;
+            }
+
+            this.savingTimeEdit = true;
+            try {
+                await this.api(`/time-entries/${entry.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                        hours,
+                        minutes,
+                        description: this.editingTimeForm.description || null,
+                        is_billable: Boolean(this.editingTimeForm.is_billable),
+                    }),
+                });
+                this.editingTimeEntryId = null;
+                await this.refreshSelectedTask();
+                await this.fetchProjection(true);
+                this.notify('Time entry updated');
+            } finally {
+                this.savingTimeEdit = false;
+            }
+        },
+
         async deleteTimeEntry(entryId) {
-            await this.api(`/time-entries/${entryId}`, { method: 'DELETE' });
-            await this.refreshSelectedTask();
-            await this.fetchProjection(true);
-            this.notify('Time entry removed');
+            if (this.deletingTimeEntryId === entryId) return;
+            this.deletingTimeEntryId = entryId;
+            try {
+                await this.api(`/time-entries/${entryId}`, { method: 'DELETE' });
+                this.confirmDeleteTimeEntryId = null;
+                await this.refreshSelectedTask();
+                await this.fetchProjection(true);
+                this.notify('Time entry removed');
+            } finally {
+                this.deletingTimeEntryId = null;
+            }
         },
     };
 }

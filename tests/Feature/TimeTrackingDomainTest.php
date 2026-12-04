@@ -121,8 +121,8 @@ class TimeTrackingDomainTest extends TestCase
         $this->assertNull($proj->json('active_timer'));
 
         Event::assertDispatched(TimerStateChangedEvent::class, function (TimerStateChangedEvent $e) use ($workspace, $list): bool {
-            return $e->broadcastAs() === 'TimerToggled'
-                && $e->broadcastOn()[0]->name === "private-workspace.{$workspace->id}.list.{$list->id}";
+            return $e->timeEntry->workspace_id === $workspace->id
+                && $e->taskListId === $list->id;
         });
     }
 

@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Domains\Hierarchy\Policies\WorkspaceMemberPolicy;
+use App\Domains\TimeTracking\Models\TimeEntry;
+use App\Domains\TimeTracking\Policies\TimeEntryPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
@@ -24,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Workspace::class, WorkspaceMemberPolicy::class);
+        Gate::policy(TimeEntry::class, TimeEntryPolicy::class);
 
         $this->configureRateLimiting();
         $this->configureSlowQueryMonitoring();

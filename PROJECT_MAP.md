@@ -6,16 +6,16 @@
 ---
 
 ## 1. [TECH_STACK] — التبعيات والإصدارات المعتمدة
-* **Backend Core:** PHP `8.3+`, Laravel `11.x`
-* **Database:** MySQL `8.4 LTS` (Row-Level Multi-Tenancy via `workspace_id`)
-* **Real-Time Engine:** Laravel Reverb `1.x` + Laravel Echo `1.16+`
+* **Backend Core:** PHP `8.2+ / 8.3+`, Laravel `11.x` (**Zero-Daemon Shared Hosting Ready**)
+* **Database:** MySQL `8.4 LTS` / MariaDB (`utf8mb4_unicode_ci`, Row-Level Multi-Tenancy via `workspace_id`)
+* **Live UI Sync Engine:** **Alpine.js Smart Delta-Polling** (`GET /lists/{list}/sync` كل `7s` مع استجابة `204 No Content` بحجم `0 bytes` عند السكون، وتوقف تلقائي عند إخفاء التبويب أو السحب `document.hidden || isDragging`) — **بدون WebSockets أو Reverb**.
 * **Frontend Core:** Blade Templates, Alpine.js `3.14+`, Tailwind CSS `3.4+`
-* **UI Interactive Libraries:**
+* **UI Interactive Libraries (Lazy-Loaded via Vite):**
   * `SortableJS 1.15+` (السحب والإفلات في Kanban و List View)
   * `Frappe Gantt 0.6+` (المخطط الزمني والتبعيات Dependencies)
   * `FullCalendar 6.1+` (التقويم وإعادة الجدولة بالسحب)
   * `PDF.js 4.x` (عرض ملفات PDF في المتصفح لتثبيت دبابيس المراجعة Proofing Pins)
-* **Queue & Logging:** Laravel Database Queue + Monolog `BufferHandler` (Async Non-Blocking File Logging)
+* **Async & Logging:** `QUEUE_CONNECTION=sync` + `BROADCAST_CONNECTION=null` + **Laravel 11 Native `defer()`** (تنفيذ كتابة `ActivityLog` بعد إرسال الاستجابة بـ `0ms` حجب وبدون `queue:work`) + Monolog `BufferHandler` (Async Non-Blocking File Logging)
 
 ---
 
@@ -26,22 +26,24 @@ app/
 ├── Domains/
 │   ├── Hierarchy/                  # النطاق 1: مساحات العمل والهيكلية
 │   │   ├── Models/                 # Workspace, Space, Folder, TaskList, Status, CustomField
-│   │   ├── Actions/                # CreateTaskListAction, ReorderHierarchyAction, AddWorkspaceMemberAction
-│   │   ├── Policies/               # WorkspaceMemberPolicy (Admin/Owner access + Owner protection)
+│   │   ├── Actions/                # CreateTaskListAction, ReorderHierarchyAction, AddWorkspaceMemberAction, DeleteHierarchyItemAction
+│   │   ├── Events/                 # HierarchyUpdatedEvent (Domain Event)
+│   │   ├── Policies/               # WorkspaceMemberPolicy (Admin/Owner hierarchy & members + Owner protection)
 │   │   └── Controllers/            # SpaceController, FolderController, TaskListController, StatusController, CustomFieldController, WorkspaceMemberController
 │   ├── Tasks/                      # النطاق 2: المهام وطرق العرض الأربع
 │   │   ├── Models/                 # Task, CustomFieldValue, TaskDependency
 │   │   ├── Actions/                # CreateTaskAction, MoveTaskStatusAction, UpdateTaskDatesAction, ReorderTasksAction
-│   │   ├── Events/                 # TaskCreatedEvent, TaskUpdatedEvent, TaskMovedEvent (Broadcast via Reverb)
-│   │   └── Controllers/            # TaskController, ListViewDataController
+│   │   ├── Events/                 # TaskCreatedEvent, TaskUpdatedEvent, TaskMovedEvent (Domain Events)
+│   │   └── Controllers/            # TaskController, ListViewDataController (projection + delta sync)
 │   ├── Collaboration/              # النطاق 3: التعليقات المسندة والمراجعة البصرية
 │   │   ├── Models/                 # Attachment, TaskComment
-│   │   ├── Actions/                # StoreCommentAction, ResolveCommentAction, UploadAttachmentAction
-│   │   ├── Events/                 # CommentAddedEvent, CommentResolvedEvent
+│   │   ├── Actions/                # StoreCommentAction, UpdateCommentAction, ResolveCommentAction, UploadAttachmentAction
+│   │   ├── Events/                 # CommentAddedEvent, CommentUpdatedEvent, CommentResolvedEvent
 │   │   └── Controllers/            # CommentController, AttachmentController
 │   └── TimeTracking/               # النطاق 4: تتبع الوقت على مستوى المهمة
 │       ├── Models/                 # TimeEntry
-│       ├── Actions/                # StartTimerAction, StopTimerAction, StoreManualTimeAction
+│       ├── Actions/                # StartTimerAction, StopTimerAction, StoreManualTimeAction, UpdateTimeEntryAction
+│       ├── Policies/               # TimeEntryPolicy (Author or Admin/Owner ownership)
 │       ├── Events/                 # TimerStateChangedEvent
 │       └── Controllers/            # TimeEntryController
 ├── Http/
@@ -51,17 +53,15 @@ app/
 │   └── BufferedFileLogger.php      # Monolog BufferHandler (Async Non-Blocking File Logging)
 └── Shared/
     ├── Controllers/                # ActivityLogController (Workspace feed + Task activity JSON)
-    ├── Jobs/                       # RecordActivityJob (ShouldQueue — non-blocking async writes)
     ├── Models/                     # ActivityLog (BelongsToWorkspace)
-    ├── Support/                    # SafeBroadcast, ActivityRecorder
+    ├── Support/                    # ActivityRecorder (Post-response persistence via Laravel 11 defer())
     └── Traits/                     # BelongsToWorkspace, LogsActivity
 
 resources/
 ├── js/
-│   ├── app.js                      # Lean Alpine.js entry (~40 kB)
-│   ├── echo.js                     # Lazy-loaded Laravel Echo + Reverb client
+│   ├── app.js                      # Lean Alpine.js entry (~50 kB, zero WebSocket vendor chunk)
 │   ├── support/                    # activityFormatter.js
-│   ├── components/                 # listWorkspaceComponent, workspaceMembersComponent, workspaceActivityComponent
+│   ├── components/                 # listWorkspaceComponent (7s Smart Delta-Polling), workspaceMembersComponent, workspaceActivityComponent
 │   └── views/                      # Lazy-loaded calendarView, ganttView, proofingViewer
 └── views/
     ├── components/ui/              # button, badge, status-icon, shell-sidebar, shell-topbar
@@ -104,7 +104,7 @@ resources/
     * `id`, `workspace_id` (FK), `task_id` (FK), `user_id` (FK)
     * `assigned_to` (FK -> users nullable) — لتفعيل **Assigned Comments**.
     * `is_resolved` (boolean default `false`), `resolved_by` (FK -> users nullable), `resolved_at` (timestamp nullable)
-    * `body` (text)
+    * `body` (text), `edited_at` (timestamp nullable)
     * `attachment_id` (FK -> attachments nullable) — لتفعيل **Proofing**.
     * `pin_x` (decimal 5,2 nullable) — إحداثي أفقي كنسبة مئوية `0.00` إلى `100.00`.
     * `pin_y` (decimal 5,2 nullable) — إحداثي رأسي كنسبة مئوية `0.00` إلى `100.00`.
@@ -146,9 +146,10 @@ resources/
 5. **قواعد Time Tracking:**
    * **قاعدة المؤقت الوحيد (Single Active Timer):** عند استدعاء `POST /tasks/{task}/timer/start`، يقوم `StartTimerAction` داخل Transaction بالبحث عن أي سجل `time_entries` للمستخدم الحالي حيث `ended_at IS NULL`، ويغلقه فوراً بحساب `duration_seconds = now()->diffInSeconds(started_at)` قبل فتح المؤقت الجديد.
    * عرض الوقت يتم داخل نافذة المهمة فقط (قائمة السجلات + المجموع الكلي للمهمة).
-6. **Real-Time Broadcasting (Laravel Reverb):**
-   * القناة الخاصة: `private-workspace.{workspaceId}.list.{listId}`.
-   * الأحداث المبثوثة (`ShouldBroadcastNow`): `TaskCreated`, `TaskUpdated`, `TaskMoved`, `CommentAdded`, `CommentResolved`, `TimerToggled`.
+6. **Shared-Hosting Smart Delta-Polling & Post-Response `defer()`:**
+   * مزامنة الواجهة الحية تتم عبر مسار `GET /lists/{list}/sync?since={iso}&hash={state_hash}` كل `7` ثوانٍ داخل `listWorkspaceComponent.js` مع حارس الرؤية والسحب (`document.hidden || isDragging`) ومزامنة فورية عند عودة التبويب (`visibilitychange`).
+   * عند عدم وجود تغييرات، يرجع الخادم `204 No Content` (`0 bytes`)، وعند حدوث تغييرات يرجع `updated_tasks` المتغيرة فقط مع `existing_task_ids` ليتم دمجها موضعياً دون إغلاق النوافذ أو مسح الحقول المفتوحة أو تصفير المؤقت الحي.
+   * تسجيل النشاطات (`LogsActivity` → `ActivityRecorder`) يلتقط القيم الأولية ويؤجل الكتابة إلى ما بعد إرسال الاستجابة باستخدام `Illuminate\Support\defer()` (`0ms` حجب وبدون `queue:work`).
 
 ---
 
@@ -156,17 +157,21 @@ resources/
 
 | Method | Endpoint | الوظيفة |
 | :--- | :--- | :--- |
-| `GET` | `/lists/{list}/projection` | جلب بيانات القائمة الكاملة (Tasks, Subtasks, Statuses, Fields) للـ 4 Views |
+| `GET` | `/lists/{list}/projection` | جلب بيانات القائمة الكاملة (Tasks, Subtasks, Statuses, Fields) + `server_timestamp` و`state_hash` للـ 4 Views |
+| `GET` | `/lists/{list}/sync` | مزامنة ذكية بالفروقات (`204 No Content` عند السكون، أو `updated_tasks` و`existing_task_ids` فقط عند التغيير) |
 | `POST` | `/lists/{list}/tasks` | إنشاء مهمة رئيسية أو فرعية (`parent_id`) |
 | `PATCH` | `/tasks/{task}` | تعديل خصائص المهمة (العنوان، الوصف، الأولوية، التواريخ، الحقول المخصصة) |
 | `PATCH` | `/tasks/{task}/move` | تغيير الحالة (`status_id`) والترتيب (`order`) عند السحب في Kanban/List |
 | `POST` | `/tasks/{task}/dependencies` | ربط مهمة بأخرى (`blocking` / `waiting_on`) لعرض Gantt |
 | `POST` | `/tasks/{task}/attachments` | رفع مرفق (صورة / PDF / ملف) |
 | `POST` | `/tasks/{task}/comments` | إضافة تعليق عادي أو مُسند (`assigned_to`) أو دبوس مراجعة (`pin_x, pin_y`) |
+| `PATCH` | `/comments/{comment}` | تعديل نص التعليق (المؤلف الأصلي فقط) وتعيين `edited_at` |
 | `PATCH` | `/comments/{comment}/resolve` | إغلاق أو إعادة فتح تعليق مُسند |
 | `POST` | `/tasks/{task}/timer/start` | بدء مؤقت حي وإيقاف أي مؤقت نشط آخر للمستخدم |
 | `POST` | `/tasks/{task}/timer/stop` | إيقاف المؤقت النشط وحساب المدة |
-| `POST` | `/tasks/{task}/time-entries` | إضافة سجل وقت يدوي للمهمة |
+| `POST` | `/tasks/{task}/time-entries` | إضافة سجل وقت يدوي (`hours/minutes/date` أو `started_at/ended_at`) وإرجاع `total_seconds` |
+| `PATCH` | `/time-entries/{timeEntry}` | تعديل سجل وقت مكتمل (لصاحبه أو Admin/Owner فقط) |
+| `DELETE` | `/time-entries/{timeEntry}` | حذف سجل وقت مكتمل (لصاحبه أو Admin/Owner فقط) وإرجاع `total_seconds` المحدّث |
 | `GET` | `/workspace/members` | عرض واجهة إدارة أعضاء وأدوار مساحة العمل (Admin / Owner فقط) |
 | `POST` | `/workspace/members` | إضافة عضو ذكية بالبريد الإلكتروني (ربط موجود أو إنشاء مستخدم جديد وإرسال دعوة) |
 | `PATCH` | `/workspace/members/{user}/role` | تحديث دور العضو (`admin` / `member` / `guest`) مع حماية `owner_id` |
@@ -184,6 +189,10 @@ resources/
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
 
+- [x] **Shared Hosting Architecture Refactor (Zero-Daemon Mode):** إزالة `laravel/reverb` و`laravel-echo` و`pusher-js` والملفات اليتيمة (`config/reverb.php`, `routes/channels.php`, `resources/js/echo.js`, `RecordActivityJob.php`, `SafeBroadcast.php`, `supervisor-clickup.conf`) + ضبط `QUEUE_CONNECTION=sync` و`BROADCAST_CONNECTION=null` + تحويل `ActivityRecorder` / `LogsActivity` إلى `Illuminate\Support\defer()` (`0ms` حجب وبدون `queue:work`) + بناء مسار المزامنة الذكية `GET /lists/{list}/sync` (`204 No Content` عند السكون + دلتا المهام المتغيرة فقط عبر `updated_at` و`state_hash` دون أي استعلام إضافي على `projection`) + حلقة Polling كل `7s` في `listWorkspaceComponent.js` مع حارس الرؤية والسحب (`document.hidden || isDragging`) والدمج غير المعطِّل للواجهة + تبسيط `start-project.bat` و`deploy/production-checklist.md` + التحقق بـ TDD (36/36 اختبار ناجح — 471 assertion + `npm run build` بـ `app.js` حجم `50.35 kB` بدون `vendor-realtime`).
+
+- [x] **Time Tracking Entries Full CRUD (`TimeTracking` Domain):** سياسة `TimeEntryPolicy` (السماح لصاحب السجل أو Admin/Owner فقط) + منع تعديل/حذف المؤقت الجاري (`422`) + دعم الإدخال المرن (`hours/minutes/date`, `duration_minutes`, `started_at/ended_at`, `duration_seconds`) في `StoreManualTimeAction` + `UpdateTimeEntryAction` + تحديث `TimeEntryController` (`PATCH /time-entries/{timeEntry}`, بث `TimerStateChangedEvent` وإرجاع `total_seconds`، وتسجيل `time_entry_updated` في `activity_logs`) + واجهة `+ Add Manual Time` وقائمة السجلات بالـ Avatar و`1h 30m` والتعديل المضمّن والحذف بخطوتي تأكيد داخل `task-modal.blade.php` + التحقق بـ TDD (33/33 اختبار ناجح — 437 assertion + `npm run build`).
+- [x] **Hierarchy Edit/Delete & Comment Editing + Real-Time Sync:** صلاحيات `manageHierarchy` للـ Admin/Owner فقط + `DeleteHierarchyItemAction` للحذف المتسلسل الآمن داخل Transaction (`Space`, `Folder`, `TaskList` دون تعارض FK أو قوائم يتيمة) + بث `HierarchyUpdatedEvent` على `private-workspace.{id}` + `edited_at` (`2026_01_01_000008`) + `UpdateCommentAction` بملكية صارمة للمؤلف الأصلي فقط + بث `CommentUpdatedEvent` + قائمة `···` في الـ Sidebar وإعادة التسمية المضمّنة ونافذة تأكيد الحذف والانتقال الآمن لقائمة بديلة + تعديل التعليقات المضمّن وشارة `(edited)` في Task Modal وProofing Lightbox + التحقق بـ TDD (31/31 اختبار ناجح — 399 assertion + `npm run build`).
 - [x] **Activity Log (Non-Blocking Audit Trail — `Shared` Layer):** جدول `activity_logs` (`2026_01_01_000007`) + `ActivityLog` + `RecordActivityJob` (`ShouldQueue` غير حاجز بـ scalar snapshots) + `ActivityRecorder` + `LogsActivity` Trait المربوط بنطاقات Hierarchy/Tasks/Collaboration/TimeTracking + `ActivityLogController` (`GET /workspace/activity`, `GET /tasks/{task}/activity`) + واجهة `resources/views/shared/activity/index.blade.php` ومكون `workspaceActivity` + تبويب `Activity` داخل Task Detail Modal + رابط `Activity` في الـ Sidebar + التحقق بـ TDD (28/28 اختبار ناجح — 348 assertion + `npm run build`).
 - [x] **Performance & Production Hardening (Lazy-Loading + Security + Ops):** تقسيم حزم Vite عبر `manualChunks` والتحميل الكسول الديناميكي لـ `PDF.js` و`FullCalendar` و`Frappe Gantt` و`SortableJS` و`Echo/Pusher` (خفض حزمة البداية من `888.6 kB` إلى `35.4 kB` + `55.6 kB` Alpine بدون تحذيرات) + دمج استعلامات تجميع التعليقات وإضافة Covering Indexes (`2026_01_01_000006`) + Middleware الترويسات الأمنية (`SecurityHeaders`) + `RateLimiter` (`auth-attempts`, `workspace-mutations`, `uploads`) + مراقبة Slow Queries (>500ms) + ملفات التشغيل الإنتاجي (`deploy/supervisor-clickup.conf`, `deploy/production-checklist.md`) + التحقق بـ TDD (25/25 اختبار ناجح — 305 assertion).
 - [x] **Workspace User & Role Management (`Hierarchy` Domain):** سياسة `WorkspaceMemberPolicy` (تقييد الوصول لـ Admin/Owner وحماية `owner_id`) + `AddWorkspaceMemberAction` (إضافة ذكية مع منع التكرار وإشعار تعيين كلمة المرور للمستخدمين الجدد) + `WorkspaceMemberController` (4 endpoints مع إلغاء إسناد المهام المفتوحة عند الإزالة وLogging منظم) + واجهة `resources/views/hierarchy/members/index.blade.php` ومكون `workspaceMembers` + ربط "Members & Roles" في الـ Sidebar للـ Admins/Owners فقط + التحقق بـ TDD (21/21 اختبار ناجح — 285 assertion + `npm run build`).

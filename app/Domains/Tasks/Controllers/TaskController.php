@@ -16,7 +16,6 @@ use App\Domains\Tasks\Models\TaskDependency;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Shared\Support\ActivityRecorder;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -162,11 +161,15 @@ class TaskController extends Controller
                     }
                 }
             }
+
+            if ($fields === [] && (array_key_exists('assignee_ids', $data) || array_key_exists('custom_fields', $data))) {
+                Task::where('id', $task->id)->update(['updated_at' => now()]);
+            }
         });
 
         $task->refresh();
         Log::info('Task updated.', ['task_id' => $task->id]);
-        SafeBroadcast::dispatch(new TaskUpdatedEvent($task));
+        event(new TaskUpdatedEvent($task));
 
         return response()->json([
             'task' => $task->load(['assignees:id,name,email', 'customFieldValues', 'dependencies', 'subtasks']),
@@ -216,7 +219,12 @@ class TaskController extends Controller
     {
         $taskId = $task->id;
         $listId = $task->task_list_id;
+        $parentId = $task->parent_id;
         $task->delete();
+
+        if ($parentId) {
+            Task::where('id', $parentId)->update(['updated_at' => now()]);
+        }
 
         Log::info('Task deleted.', ['task_id' => $taskId, 'task_list_id' => $listId]);
 
@@ -255,7 +263,8 @@ class TaskController extends Controller
             'type' => $data['type'],
         ]);
 
-        SafeBroadcast::dispatch(new TaskUpdatedEvent($task));
+        Task::where('id', $task->id)->update(['updated_at' => now()]);
+        event(new TaskUpdatedEvent($task));
 
         return response()->json(['dependency' => $dependency->load('dependsOnTask:id,title')], 201);
     }
@@ -264,7 +273,8 @@ class TaskController extends Controller
     {
         abort_unless($dependency->task_id === $task->id, 404);
         $dependency->delete();
-        SafeBroadcast::dispatch(new TaskUpdatedEvent($task));
+        Task::where('id', $task->id)->update(['updated_at' => now()]);
+        event(new TaskUpdatedEvent($task));
 
         return response()->json(['deleted' => true]);
     }

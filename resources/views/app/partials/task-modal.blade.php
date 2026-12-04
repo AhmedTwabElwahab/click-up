@@ -241,28 +241,52 @@
                                 size="sm"
                                 @click="showManualTimeForm = !showManualTimeForm"
                             >
-                                + Manual time
+                                + Add Manual Time
                             </x-ui.button>
                         </div>
                     </div>
 
-                    {{-- Collapsible Manual Time Entry Form --}}
+                    {{-- Collapsible + Add Manual Time Form --}}
                     <form
                         x-show="showManualTimeForm"
                         x-cloak
-                        @submit.prevent="addManualTimeEntry(); showManualTimeForm = false"
-                        class="grid grid-cols-12 gap-2 items-center pt-2 border-t border-line"
+                        @submit.prevent="addManualTimeEntry()"
+                        class="pt-3 border-t border-line space-y-2.5"
                     >
-                        <input type="number" min="0" max="240" x-model.number="manualTime.hours" placeholder="Hrs"
-                            class="col-span-2 text-xs bg-white border border-line-strong rounded-lg px-2 py-1.5 tabular-nums outline-none focus:border-brand-500">
-                        <input type="number" min="0" max="59" x-model.number="manualTime.minutes" placeholder="Min"
-                            class="col-span-2 text-xs bg-white border border-line-strong rounded-lg px-2 py-1.5 tabular-nums outline-none focus:border-brand-500">
-                        <input type="text" x-model="manualTime.description" placeholder="Work note…"
-                            class="col-span-4 text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 outline-none focus:border-brand-500">
-                        <label class="col-span-2 flex items-center gap-1 text-2xs text-ink-muted">
-                            <input type="checkbox" x-model="manualTime.is_billable" class="rounded border-line-strong text-brand-600"> Billable
-                        </label>
-                        <x-ui.button type="submit" variant="primary" size="xs" class="col-span-2">Log</x-ui.button>
+                        <div class="grid grid-cols-12 gap-2">
+                            <div class="col-span-3 sm:col-span-2">
+                                <label class="block text-[10px] font-medium text-ink-faint mb-1">Hours</label>
+                                <input type="number" min="0" max="240" x-model.number="manualTime.hours" placeholder="0"
+                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-brand-500">
+                            </div>
+                            <div class="col-span-3 sm:col-span-2">
+                                <label class="block text-[10px] font-medium text-ink-faint mb-1">Minutes</label>
+                                <input type="number" min="0" max="59" x-model.number="manualTime.minutes" placeholder="30"
+                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-brand-500">
+                            </div>
+                            <div class="col-span-6 sm:col-span-3">
+                                <label class="block text-[10px] font-medium text-ink-faint mb-1">Date</label>
+                                <input type="date" x-model="manualTime.date"
+                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2 py-1.5 tabular-nums outline-none focus:border-brand-500">
+                            </div>
+                            <div class="col-span-12 sm:col-span-5">
+                                <label class="block text-[10px] font-medium text-ink-faint mb-1">Description</label>
+                                <input type="text" x-model="manualTime.description" placeholder="What did you work on?"
+                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 outline-none focus:border-brand-500">
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-2">
+                            <label class="inline-flex items-center gap-1.5 text-xs text-ink-secondary cursor-pointer select-none">
+                                <input type="checkbox" x-model="manualTime.is_billable" class="rounded border-line-strong text-brand-600">
+                                <span>Billable</span>
+                                <span class="px-1.5 py-0.5 rounded bg-status-completeBg text-status-completeText text-[10px] font-semibold">$</span>
+                            </label>
+                            <div class="flex items-center gap-1.5">
+                                <x-ui.button type="button" variant="ghost" size="xs" @click="showManualTimeForm = false">Cancel</x-ui.button>
+                                <x-ui.button type="submit" variant="primary" size="xs">Log time</x-ui.button>
+                            </div>
+                        </div>
                     </form>
 
                     {{-- Total Tracked + Entries Toggle --}}
@@ -279,28 +303,96 @@
                         ></button>
                     </div>
 
-                    {{-- Latest Entry Preview / Full Expandable Entries List --}}
-                    <div x-show="(selectedTask?.time_entries || []).length > 0" class="space-y-1.5">
-                        <template x-for="entry in (showTimeEntriesList ? (selectedTask?.time_entries || []) : (selectedTask?.time_entries || []).slice(0, 1))" :key="entry.id">
-                            <div class="group flex items-center justify-between gap-2 text-xs text-ink-muted">
-                                <div class="truncate">
-                                    <span x-text="formatMonthDay(entry.started_at)"></span>
-                                    <span class="mx-1">·</span>
-                                    <span class="text-ink-secondary" x-text="entry.user?.name || 'Member'"></span>
-                                    <span x-show="entry.description" class="mx-1">·</span>
-                                    <span x-show="entry.description" x-text="entry.description"></span>
-                                    <span x-show="entry.is_billable" class="ml-1 text-[10px] px-1 py-0.5 rounded bg-status-completeBg text-status-completeText font-semibold">$</span>
-                                </div>
-                                <div class="flex items-center gap-2 shrink-0 tabular-nums">
-                                    <span class="font-medium text-ink-secondary"
-                                        x-text="entry.ended_at ? formatDuration(entry.duration_seconds) : 'LIVE'"></span>
-                                    <button
-                                        type="button"
-                                        @click="deleteTimeEntry(entry.id)"
-                                        class="opacity-0 group-hover:opacity-100 text-priority-urgent font-bold transition"
-                                        title="Remove time entry"
-                                    >×</button>
-                                </div>
+                    {{-- Logged Time Entries List (Avatar, Duration, Billable, Inline Edit & Confirm Delete) --}}
+                    <div x-show="(selectedTask?.time_entries || []).length > 0" class="space-y-2">
+                        <template x-for="entry in (showTimeEntriesList ? (selectedTask?.time_entries || []) : (selectedTask?.time_entries || []).slice(0, 3))" :key="entry.id">
+                            <div class="rounded-lg border border-line bg-white px-3 py-2 shadow-card">
+                                {{-- Inline Edit Row --}}
+                                <template x-if="editingTimeEntryId === entry.id">
+                                    <form @submit.prevent="saveEditTimeEntry(entry)" class="space-y-2">
+                                        <div class="grid grid-cols-12 gap-2 items-center">
+                                            <input type="number" min="0" max="240" x-model.number="editingTimeForm.hours" placeholder="Hrs"
+                                                class="col-span-2 text-xs bg-surface-subtle border border-brand-500 rounded-md px-2 py-1 tabular-nums outline-none">
+                                            <input type="number" min="0" max="59" x-model.number="editingTimeForm.minutes" placeholder="Min"
+                                                class="col-span-2 text-xs bg-surface-subtle border border-brand-500 rounded-md px-2 py-1 tabular-nums outline-none">
+                                            <input type="text" x-model="editingTimeForm.description" placeholder="Work note…"
+                                                class="col-span-8 text-xs bg-surface-subtle border border-brand-500 rounded-md px-2.5 py-1 outline-none">
+                                        </div>
+                                        <div class="flex items-center justify-between gap-2">
+                                            <label class="inline-flex items-center gap-1.5 text-2xs text-ink-secondary cursor-pointer">
+                                                <input type="checkbox" x-model="editingTimeForm.is_billable" class="rounded border-line-strong text-brand-600">
+                                                <span>Billable $</span>
+                                            </label>
+                                            <div class="flex items-center gap-1.5">
+                                                <x-ui.button type="button" variant="secondary" size="xs" @click="cancelEditTimeEntry()">Cancel</x-ui.button>
+                                                <x-ui.button type="submit" variant="primary" size="xs" x-bind:disabled="savingTimeEdit">
+                                                    <span x-text="savingTimeEdit ? 'Saving…' : 'Save'"></span>
+                                                </x-ui.button>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </template>
+
+                                {{-- Display Row --}}
+                                <template x-if="editingTimeEntryId !== entry.id">
+                                    <div class="group flex items-center justify-between gap-2 text-xs">
+                                        <div class="flex items-center gap-2.5 min-w-0">
+                                            <span class="w-6 h-6 rounded-full bg-brand-50 text-brand-600 border border-brand-200 text-[10px] font-semibold flex items-center justify-center shrink-0"
+                                                x-text="userInitials(entry.user?.name || 'M')"></span>
+                                            <div class="min-w-0">
+                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                    <span class="font-medium text-ink-primary truncate" x-text="entry.user?.name || 'Member'"></span>
+                                                    <span class="text-ink-faint">·</span>
+                                                    <span class="text-2xs text-ink-faint tabular-nums" x-text="formatMonthDay(entry.started_at)"></span>
+                                                    <span x-show="entry.is_billable"
+                                                        class="text-[10px] px-1.5 py-0.5 rounded bg-status-completeBg text-status-completeText font-semibold">$</span>
+                                                </div>
+                                                <div x-show="entry.description" class="text-2xs text-ink-muted truncate" x-text="entry.description"></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex items-center gap-2 shrink-0 tabular-nums">
+                                            <span
+                                                class="font-semibold"
+                                                :class="entry.ended_at ? 'text-ink-primary' : 'text-brand-600 animate-pulse'"
+                                                x-text="entry.ended_at ? formatHoursMinutes(entry.duration_seconds) : 'LIVE'"
+                                            ></span>
+
+                                            <template x-if="canModifyTimeEntry(entry) && confirmDeleteTimeEntryId !== entry.id">
+                                                <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                                                    <button
+                                                        type="button"
+                                                        data-time-entry-edit-btn
+                                                        @click="startEditTimeEntry(entry)"
+                                                        class="px-1.5 py-0.5 rounded text-2xs font-medium text-ink-muted hover:text-brand-600 hover:bg-brand-50 transition"
+                                                    >Edit</button>
+                                                    <button
+                                                        type="button"
+                                                        @click="confirmDeleteTimeEntryId = entry.id"
+                                                        class="px-1.5 py-0.5 rounded text-2xs font-medium text-ink-muted hover:text-priority-urgent hover:bg-rose-50 transition"
+                                                    >Delete</button>
+                                                </div>
+                                            </template>
+
+                                            <template x-if="confirmDeleteTimeEntryId === entry.id">
+                                                <div class="flex items-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        @click="deleteTimeEntry(entry.id)"
+                                                        :disabled="deletingTimeEntryId === entry.id"
+                                                        class="px-2 py-0.5 rounded bg-priority-urgent text-white text-[10px] font-semibold hover:bg-rose-700 disabled:opacity-50"
+                                                        x-text="deletingTimeEntryId === entry.id ? '…' : 'Confirm Delete?'"
+                                                    ></button>
+                                                    <button
+                                                        type="button"
+                                                        @click="confirmDeleteTimeEntryId = null"
+                                                        class="px-1.5 py-0.5 rounded border border-line-strong text-[10px] text-ink-muted hover:bg-surface-hover"
+                                                    >Cancel</button>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </template>
                             </div>
                         </template>
                     </div>

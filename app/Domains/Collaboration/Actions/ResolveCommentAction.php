@@ -5,7 +5,6 @@ namespace App\Domains\Collaboration\Actions;
 use App\Domains\Collaboration\Events\CommentResolvedEvent;
 use App\Domains\Collaboration\Models\TaskComment;
 use App\Models\User;
-use App\Shared\Support\SafeBroadcast;
 use Illuminate\Support\Facades\Log;
 
 class ResolveCommentAction
@@ -29,7 +28,7 @@ class ResolveCommentAction
             'actor_id' => $actor->id,
         ]);
 
-        SafeBroadcast::dispatch(new CommentResolvedEvent($comment));
+        event(new CommentResolvedEvent($comment));
 
         return $comment->load(['author:id,name,email', 'assignee:id,name,email', 'resolver:id,name']);
     }

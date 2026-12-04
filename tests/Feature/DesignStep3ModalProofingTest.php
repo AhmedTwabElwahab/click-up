@@ -88,7 +88,7 @@ class DesignStep3ModalProofingTest extends TestCase
             ->assertSee('Drag task edges to adjust dates')
             ->assertSee('data-task-modal', false)
             ->assertSee('TIME TRACKING')
-            ->assertSee('Manual time')
+            ->assertSee('Add Manual Time')
             ->assertSee('Open proofing')
             ->assertSee('Copy link')
             ->assertSee('data-proofing-lightbox', false)
