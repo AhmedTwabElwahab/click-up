@@ -65,6 +65,9 @@ export function activityEventLabel(event) {
         member_added: 'Member added',
         member_role_updated: 'Role updated',
         member_removed: 'Member removed',
+        tool_seeded: 'Tools seeded',
+        tool_imported: 'Data imported',
+        tool_exported: 'Report exported',
     }[event] || event;
 }
 
@@ -113,6 +116,12 @@ export function activityActionPhrase(log) {
             return `changed role (${props.old} → ${props.new}) for`;
         case 'member_removed':
             return 'removed workspace member';
+        case 'tool_seeded':
+            return 'initialized workspace defaults for';
+        case 'tool_imported':
+            return 'imported data into';
+        case 'tool_exported':
+            return 'generated Excel export for';
         default:
             return `updated ${subject}`;
     }

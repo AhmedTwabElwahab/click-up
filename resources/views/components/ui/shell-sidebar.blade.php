@@ -406,6 +406,43 @@
                 </div>
             </template>
         </div>
+
+        {{-- Collapsible Tools (الأدوات) Section --}}
+        <div data-sidebar-tools-section x-data="{ toolsExpanded: false }" class="mt-5 pt-4 border-t border-line/80">
+            <div class="flex items-center justify-between px-2 mb-1">
+                <button
+                    type="button"
+                    @click="toolsExpanded = !toolsExpanded"
+                    class="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-faint hover:text-ink-primary transition"
+                >
+                    <svg class="w-3 h-3 transition-transform" :class="toolsExpanded ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7" />
+                    </svg>
+                    <span>Tools · الأدوات</span>
+                </button>
+                <a
+                    href="{{ route('tools.index') }}"
+                    @click="mobileSidebarOpen = false"
+                    class="text-[10px] font-medium text-brand-600 hover:underline"
+                >
+                    All
+                </a>
+            </div>
+
+            <div x-show="toolsExpanded" x-cloak class="space-y-0.5">
+                @foreach (\App\Domains\Tools\Services\ToolsViewContext::navItems() as $toolItem)
+                    @if ($toolItem['slug'] !== 'hub')
+                        <a
+                            href="{{ route($toolItem['route']) }}"
+                            @click="mobileSidebarOpen = false"
+                            class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-13 text-ink-secondary hover:text-brand-600 hover:bg-brand-50 transition"
+                        >
+                            <span class="truncate">{{ $toolItem['ar_label'] }}</span>
+                        </a>
+                    @endif
+                @endforeach
+            </div>
+        </div>
     </div>
 
     {{-- Bottom Workspace Settings, Help & User Role Card --}}

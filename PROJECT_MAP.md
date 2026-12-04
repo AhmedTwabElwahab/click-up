@@ -1,13 +1,14 @@
 # PROJECT_MAP.md — ClickUp Core Clone (Modular Monolith)
 
 > **آخر تحديث:** 2026-12-04  
-> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking (بدون تقارير مجمعة).
+> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking + Unified **Tools** Domain (6 أدوات تشغيلية ومحاسبية مرحّلة ومعزولة لكل Workspace).
 
 ---
 
 ## 1. [TECH_STACK] — التبعيات والإصدارات المعتمدة
 * **Backend Core:** PHP `8.2+ / 8.3+`, Laravel `11.x` (**Zero-Daemon Shared Hosting Ready**)
 * **Database:** MySQL `8.4 LTS` / MariaDB (`utf8mb4_unicode_ci`, Row-Level Multi-Tenancy via `workspace_id`)
+* **Spreadsheets Engine:** `phpoffice/phpspreadsheet 5.x` (استيراد ملفات `.xlsx/.xls/.csv` وتصدير جداول Excel RTL منسّقة متعددة الأوراق بمعادلات حية)
 * **Live UI Sync Engine:** **Alpine.js Smart Delta-Polling** (`GET /lists/{list}/sync` كل `7s` مع استجابة `204 No Content` بحجم `0 bytes` عند السكون، وتوقف تلقائي عند إخفاء التبويب أو السحب `document.hidden || isDragging`) — **بدون WebSockets أو Reverb**.
 * **Frontend Core:** Blade Templates, Alpine.js `3.14+`, Tailwind CSS `3.4+`
 * **UI Interactive Libraries (Lazy-Loaded via Vite):**
@@ -40,12 +41,17 @@ app/
 │   │   ├── Actions/                # StoreCommentAction, UpdateCommentAction, ResolveCommentAction, UploadAttachmentAction
 │   │   ├── Events/                 # CommentAddedEvent, CommentUpdatedEvent, CommentResolvedEvent
 │   │   └── Controllers/            # CommentController, AttachmentController
-│   └── TimeTracking/               # النطاق 4: تتبع الوقت على مستوى المهمة
-│       ├── Models/                 # TimeEntry
-│       ├── Actions/                # StartTimerAction, StopTimerAction, StoreManualTimeAction, UpdateTimeEntryAction
-│       ├── Policies/               # TimeEntryPolicy (Author or Admin/Owner ownership)
-│       ├── Events/                 # TimerStateChangedEvent
-│       └── Controllers/            # TimeEntryController
+│   ├── TimeTracking/               # النطاق 4: تتبع الوقت على مستوى المهمة
+│   │   ├── Models/                 # TimeEntry
+│   │   ├── Actions/                # StartTimerAction, StopTimerAction, StoreManualTimeAction, UpdateTimeEntryAction
+│   │   ├── Policies/               # TimeEntryPolicy (Author or Admin/Owner ownership)
+│   │   ├── Events/                 # TimerStateChangedEvent
+│   │   └── Controllers/            # TimeEntryController
+│   └── Tools/                      # النطاق 5: مركز الأدوات المرحّلة (Financial & Retail Ops)
+│       ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (all BelongsToWorkspace)
+│       ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction
+│       ├── Services/               # SpreadsheetService (PhpSpreadsheet import/RTL Excel exports), ToolsViewContext
+│       └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController
 ├── Http/
 │   ├── Controllers/                # AuthController, WorkspaceController, AppController
 │   └── Middleware/                 # EnsureWorkspaceAccess, SecurityHeaders
@@ -59,16 +65,17 @@ app/
 
 resources/
 ├── js/
-│   ├── app.js                      # Lean Alpine.js entry (~50 kB, zero WebSocket vendor chunk)
+│   ├── app.js                      # Lean Alpine.js entry (~55.5 kB, zero WebSocket vendor chunk)
 │   ├── support/                    # activityFormatter.js
-│   ├── components/                 # listWorkspaceComponent (7s Smart Delta-Polling), workspaceMembersComponent, workspaceActivityComponent
+│   ├── components/                 # listWorkspaceComponent (7s Smart Delta-Polling), workspaceMembersComponent, workspaceActivityComponent, toolsShellComponent
 │   └── views/                      # Lazy-loaded calendarView, ganttView, proofingViewer
 └── views/
-    ├── components/ui/              # button, badge, status-icon, shell-sidebar, shell-topbar
+    ├── components/ui/              # button, badge, status-icon, shell-sidebar (incl. collapsible Tools nav), shell-topbar
     ├── layouts/app.blade.php       # Main Design Shell (Collapsible Sidebar + Top Utility Bar + Quick Search ⌘K)
     ├── auth/                       # login.blade.php, register.blade.php
     ├── hierarchy/members/          # index.blade.php (Workspace User & Role Management)
     ├── shared/activity/            # index.blade.php (Workspace Activity Log Timeline)
+    ├── tools/                      # layout, index, cashier-inputs, transaction-import, balance-audits, accounting-exports, branch-directory, branch-metrics
     └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal, proofing-lightbox, hierarchy-modals)
 ```
 
@@ -124,9 +131,20 @@ resources/
 ### هـ- نطاق سجل النشاطات المشترك (Shared Audit Trail)
 15. **`activity_logs`**:
     * `id`, `workspace_id` (FK), `user_id` (FK nullable nullOnDelete)
-    * `subject_type` (`Task` | `Space` | `Folder` | `TaskList` | `Comment` | `Attachment` | `TimeEntry` | `WorkspaceMember`), `subject_id` (unsignedBigInteger), `subject_title` (string snapshot)
-    * `event` (`created`, `status_changed`, `priority_changed`, `due_date_changed`, `assigned`, `unassigned`, `comment_added`, `proofing_pin_added`, `comment_resolved`, `comment_reopened`, `attachment_added`, `timer_started`, `timer_stopped`, `manual_time_logged`, `member_added`, `member_role_updated`, `member_removed`, `deleted`)
+    * `subject_type` (`Task` | `Space` | `Folder` | `TaskList` | `Comment` | `Attachment` | `TimeEntry` | `WorkspaceMember` | `ToolBranch` | `ToolCashierInput` | `ToolTransaction` | `ToolCashierAudit` | `ToolAccountingEntry` | `ToolBranchMetric`), `subject_id` (unsignedBigInteger), `subject_title` (string snapshot)
+    * `event` (`created`, `status_changed`, `priority_changed`, `due_date_changed`, `assigned`, `unassigned`, `comment_added`, `proofing_pin_added`, `comment_resolved`, `comment_reopened`, `attachment_added`, `timer_started`, `timer_stopped`, `manual_time_logged`, `member_added`, `member_role_updated`, `member_removed`, `deleted`, `tool_seeded`, `tool_imported`, `tool_exported`)
     * `properties` (JSON nullable — `{"old": ..., "new": ...}`), `created_at` (timestamp). *(Indexes: `workspace_id, created_at`; `workspace_id, subject_type, subject_id`; `workspace_id, user_id, event`)*.
+
+### و- نطاق الأدوات الموحّد (`Tools` Domain — معزولة بـ `workspace_id` عبر `BelongsToWorkspace`)
+16. **`tool_branches`**: `id`, `workspace_id` (FK), `name`, `account_number`, `cost_center_id`, `timestamps`. *(Unique: `workspace_id, name`)*.
+17. **`tool_devices`**: `id`, `workspace_id` (FK), `branch_id` (FK -> tool_branches), `device_number`, `timestamps`. *(Unique: `workspace_id, device_number`)*.
+18. **`tool_cashier_users`**: `id`, `workspace_id` (FK), `branch_id` (FK -> tool_branches), `external_user_id`, `cashier_number`, `timestamps`. *(Unique: `workspace_id, external_user_id`)*.
+19. **`tool_transactions`**: `id`, `workspace_id` (FK), `branch_id` (FK), `device_id` (FK), `amount` (decimal 15,2), `transaction_date` (date), `timestamps`. *(Index: `workspace_id, transaction_date`)*.
+20. **`tool_cashier_inputs`**: `id`, `workspace_id` (FK), `branch_id` (FK), `cashier_number`, `cash_amount`, `return_amount`, `network_amount`, `bond_number`, `input_date` (date), `timestamps`. *(Index: `workspace_id, input_date`)*.
+21. **`tool_cashier_audits`**: `id`, `workspace_id` (FK), `branch_id` (FK), `external_user_id` (nullable), `cashier_number`, `balance`, `audit_date` (date), `timestamps`. *(Index: `workspace_id, audit_date`)*.
+22. **`tool_accounting_entries`**: `id`, `workspace_id` (FK), `entry_date`, `entry_type` (`network` | `cash`), `account_number`, `cost_center_id`, `debit_amount`, `credit_amount`, `description`, `reference`, `timestamps`.
+23. **`tool_metrics`**: `id`, `workspace_id` (FK), `name`, `timestamps`. *(Unique: `workspace_id, name`)*.
+24. **`tool_branch_metrics`**: `id`, `workspace_id` (FK), `branch_id` (FK), `metric_id` (FK), `value` (decimal 15,2), `metric_date` (date), `timestamps`. *(Unique: `workspace_id, branch_id, metric_id, metric_date`)*.
 
 ---
 
@@ -178,16 +196,29 @@ resources/
 | `DELETE` | `/workspace/members/{user}` | إزالة العضو من مساحة العمل وإلغاء إسناده من المهام المفتوحة فيها |
 | `GET` | `/workspace/activity` | عرض سجل نشاطات مساحة العمل المقسم بصفحات مع الفلترة (Admin / Member) |
 | `GET` | `/tasks/{task}/activity` | جلب الخط الزمني لنشاطات مهمة محددة داخل نافذة تفاصيل المهمة |
+| `GET` | `/tools` | مركز الأدوات الموحّد (Tools Hub) + زر تهيئة البيانات الافتراضية (`POST /tools/seed-defaults`) |
+| `GET/POST/PATCH/DELETE` | `/tools/cashier-inputs` | إدخال يومي جماعي وتعديل وحذف مبيعات الكاشيرات (`cash`, `network`, `return`, `bond`) |
+| `GET/POST/DELETE` | `/tools/transaction-import` | استيراد ملفات حركات شبكة POS (`.xlsx/.xls/.csv`) ومطابقتها تلقائياً مع الأجهزة |
+| `GET/POST/PATCH/DELETE` | `/tools/balance-audits` | استيراد أرصدة الصناديق من Excel وإدارة سجلات جرد الكاشيرات |
+| `GET/POST` | `/tools/accounting-exports` | توليد ومعاينة قيود الشبكة والكاش ERP (22 عموداً) وتصدير Excel للقيود وجرد الصناديق (`?export=...`) |
+| `GET/POST/PATCH/DELETE` | `/tools/branch-directory` | إدارة الفروع وأجهزة نقاط البيع (`devices`) وربط أرقام الكاشيرات (`cashier-users`) |
+| `GET/POST/DELETE` | `/tools/branch-metrics` | إدخال يومي لمؤشرات أداء الفروع وإدارة المقاييس وتصدير تقارير Excel مفلترة بالتاريخ |
 
 ---
 
 ## 6. [ORPHANS & PENDING] — سجل التتبع وحالة التنفيذ
 
-*(فارغ — تم إتمام جميع مراحل التصميم من `design.pdf` (Steps 1–3) والتحقق الكامل دون أي عناصر يتيمة أو معلقة)*
+*(فارغ — تم إتمام جميع مراحل التصميم من `design.pdf` (Steps 1–3) وترحيل نطاق `Tools` بالكامل والتحقق منه دون أي عناصر يتيمة أو معلقة)*
 
 ---
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
+
+- [x] **Beet DB JSON Snapshot Seeder (`u260370518_beet_db.json`):** بناء `ImportBeetJsonSnapshotAction` و`Database\Seeders\BeetDbJsonSeeder` (`php artisan db:seed --class=BeetDbJsonSeeder`) لاستيراد نسخة قاعدة البيانات الإنتاجية (`15` فرعاً شاملة `توفير 22`، `47` جهازاً بعد إزالة التكرار وربط كافة المعرّفات القديمة، `29` كاشيراً، `5` مؤشرات، `12,664` حركة شبكة، `6,675` إدخال كاشير مع تنظيف `bond_number`، و`575` قيداً محاسبياً `92 cash + 483 network`) بإدراج مجمّع `250 row/chunk` داخل Transaction وبعزل صارم لكل مساحة عمل (`workspace_id`) وقابلية إعادة التشغيل دون تكرار (`Idempotent`) مع تسجيل `Log::info/warning` و`ActivityRecorder` (`defer()`) + التحقق بـ TDD في `BeetDbJsonSeederTest` (45/45 اختبار ناجح — 603 assertion).
+
+- [x] **Remove Anjaz / Jahiziya Tool:** إزالة أداة جاهزية (Anjaz) بالكامل بدون أي آثار متبقية (`JahiziyaController`, `ToolReadinessAssessment`, `jahiziyaToolComponent.js`, `views/tools/jahiziya.blade.php`, مسارات `/tools/jahiziya*`, ومدخل الـ Sidebar) + إسقاط جدول `tool_readiness_assessments` بترحيل آمن (`2026_01_01_000010_drop_tool_readiness_assessments_table.php`) + إعادة بناء Vite (`app.js` = `55.46 kB`) والتحقق بـ TDD (42/42 اختبار ناجح — 555 assertion).
+
+- [x] **Legacy Migration → Unified `Tools` Domain (`beet_tofer` + `anjaz/جاهزية`):** ترحيل كامل لجميع الأدوات الـ 7 داخل `app/Domains/Tools/` بعزل صارم لكل مساحة عمل (`BelongsToWorkspace` عبر 10 جداول `tool_*` في `2026_01_01_000009_create_tools_domain_tables.php`) + تثبيت `phpoffice/phpspreadsheet ^5.12` وبناء `SpreadsheetService` لاستيراد `.xlsx/.xls/.csv` وتصدير ملفات Excel RTL منسّقة (قيد ERP بـ 22 عموداً + تقرير جرد الصناديق متعدد الأوراق بمعادلات حية `=Balance-(Cash+Network+Return)` + تقرير مؤشرات الفروع) + `GenerateAccountingEntriesAction` و`SeedWorkspaceToolsDefaultsAction` (تهيئة فورية لـ 14 فرعاً و34 جهازاً بدون تكرار و29 كاشيراً و5 مؤشرات) + تحويل "جاهزية" (52 مؤشراً + 8 محاور ملاحظة + 8 بيئة + 19 مقابلة + 22 وثيقة + محرك الفجوات التلقائي) إلى مكون Alpine.js كسول التحميل (`jahiziyaToolComponent` بحجم `14.78 kB`) مع حذف استدعاء Cloudflare Worker وCDN Tailwind القديم + إضافة قسم **Tools · الأدوات** القابل للطي في الـ Sidebar وميزة **Convert to Task** القابلة لإعادة الاستخدام لدفع فروقات الصناديق وفجوات جاهزية كمهام مباشرة في أي `TaskList` عبر `POST /lists/{list}/tasks` + تسجيل العمليات عبر `ActivityRecorder` (`defer()`) + التحقق الكامل بـ TDD (42/42 اختبار ناجح — 558 assertion + `npm run build` بـ `app.js` حجم `55.68 kB` + ترحيل MySQL الحي).
 
 - [x] **Mobile-First Responsive UI & Touch UX (`360px–768px`):** تحويل الهيكل إلى Off-Canvas Drawer (`mobileSidebarOpen` + Backdrop + إغلاق تلقائي عند اختيار القائمة) مع Sticky Mobile Header مضغوط (قائمة، عنوان القائمة، مؤقت حي، وزر `+` فوري) وتبويبات عرض أفقية قابلة للتمرير (`overflow-x-auto no-scrollbar`) + تحويل List View إلى بطاقات موبايل عالية الكثافة بأزرار مؤقت `44×44px` وحقول مخصصة قابلة للطي (`expandedMobileFields`) + تفعيل Snap-Swipe في Kanban (`snap-x snap-mandatory`, `w-[85vw] sm:w-80`) مع `SortableJS` touch delay (`delay: 150`, `delayOnTouchOnly: true`) + وضع `listWeek` الافتراضي للتقويم على الموبايل وعمود Gantt لاصق `sticky left-0 w-32` مع `touch-pan-x` + تحويل نافذة المهمة إلى Full-Screen Bottom-Sheet بـ 4 تبويبات (`Details`, `Subtasks`, `Comments`, `Time`) + تكديس عارض Proofing (`60vh/40vh`) بدعم لمس دقيق (`@touchend` + `changedTouches` + حماية ضد Pinch/Pan) + تحويل جدول الأعضاء إلى بطاقات متجاوبة ومدخلات `text-base` (`16px`) لمنع تكبير iOS Safari + التحقق بـ TDD (39/39 اختبار ناجح — 506 assertion + `npm run build` بـ `app.js` حجم `53.13 kB`).
 - [x] **Shared Hosting Architecture Refactor (Zero-Daemon Mode):** إزالة `laravel/reverb` و`laravel-echo` و`pusher-js` والملفات اليتيمة (`config/reverb.php`, `routes/channels.php`, `resources/js/echo.js`, `RecordActivityJob.php`, `SafeBroadcast.php`, `supervisor-clickup.conf`) + ضبط `QUEUE_CONNECTION=sync` و`BROADCAST_CONNECTION=null` + تحويل `ActivityRecorder` / `LogsActivity` إلى `Illuminate\Support\defer()` (`0ms` حجب وبدون `queue:work`) + بناء مسار المزامنة الذكية `GET /lists/{list}/sync` (`204 No Content` عند السكون + دلتا المهام المتغيرة فقط عبر `updated_at` و`state_hash` دون أي استعلام إضافي على `projection`) + حلقة Polling كل `7s` في `listWorkspaceComponent.js` مع حارس الرؤية والسحب (`document.hidden || isDragging`) والدمج غير المعطِّل للواجهة + تبسيط `start-project.bat` و`deploy/production-checklist.md` + التحقق بـ TDD (36/36 اختبار ناجح — 471 assertion + `npm run build` بـ `app.js` حجم `50.35 kB` بدون `vendor-realtime`).
