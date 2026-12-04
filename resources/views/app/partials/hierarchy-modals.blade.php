@@ -1,10 +1,10 @@
 {{-- Create Workspace Modal --}}
-<div x-show="showNewWorkspaceModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+<div x-show="showNewWorkspaceModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
     <form @submit.prevent="createWorkspace()" @click.outside="showNewWorkspaceModal = false"
-        class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+        class="bg-white rounded-2xl shadow-xl w-[95vw] sm:w-full max-w-sm p-5 sm:p-6 space-y-4">
         <h3 class="text-base font-bold text-slate-900">New Workspace</h3>
         <input type="text" x-model="newWorkspaceName" required placeholder="Workspace name"
-            class="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
+            class="w-full text-base sm:text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
         <div class="flex justify-end gap-2">
             <button type="button" @click="showNewWorkspaceModal = false" class="px-3 py-1.5 text-xs font-semibold text-slate-600">Cancel</button>
             <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold">Create</button>
@@ -13,13 +13,13 @@
 </div>
 
 {{-- Create Space Modal --}}
-<div x-show="showNewSpaceModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+<div x-show="showNewSpaceModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
     <form @submit.prevent="createSpace()" @click.outside="showNewSpaceModal = false"
-        class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+        class="bg-white rounded-2xl shadow-xl w-[95vw] sm:w-full max-w-sm p-5 sm:p-6 space-y-4">
         <h3 class="text-base font-bold text-slate-900">New Space</h3>
         <div class="space-y-3">
             <input type="text" x-model="newSpace.name" required placeholder="Space name (e.g. Engineering)"
-                class="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
+                class="w-full text-base sm:text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
             <div class="flex items-center gap-3">
                 <label class="text-xs font-semibold text-slate-600">Color</label>
                 <input type="color" x-model="newSpace.color" class="w-9 h-9 rounded cursor-pointer border-0">
@@ -33,12 +33,12 @@
 </div>
 
 {{-- Create Folder Modal --}}
-<div x-show="showNewFolderModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+<div x-show="showNewFolderModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
     <form @submit.prevent="createFolder()" @click.outside="showNewFolderModal = false"
-        class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+        class="bg-white rounded-2xl shadow-xl w-[95vw] sm:w-full max-w-sm p-5 sm:p-6 space-y-4">
         <h3 class="text-base font-bold text-slate-900">New Folder</h3>
         <input type="text" x-model="newFolder.name" required placeholder="Folder name"
-            class="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
+            class="w-full text-base sm:text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
         <div class="flex justify-end gap-2">
             <button type="button" @click="showNewFolderModal = false" class="px-3 py-1.5 text-xs font-semibold text-slate-600">Cancel</button>
             <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold">Create Folder</button>
@@ -47,12 +47,12 @@
 </div>
 
 {{-- Create TaskList Modal --}}
-<div x-show="showNewListModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+<div x-show="showNewListModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
     <form @submit.prevent="createTaskList()" @click.outside="showNewListModal = false"
-        class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+        class="bg-white rounded-2xl shadow-xl w-[95vw] sm:w-full max-w-sm p-5 sm:p-6 space-y-4">
         <h3 class="text-base font-bold text-slate-900">New List</h3>
         <input type="text" x-model="newList.name" required placeholder="List name (e.g. Q1 Roadmap)"
-            class="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
+            class="w-full text-base sm:text-sm rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500">
         <div class="flex justify-end gap-2">
             <button type="button" @click="showNewListModal = false" class="px-3 py-1.5 text-xs font-semibold text-slate-600">Cancel</button>
             <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold">Create List</button>
@@ -61,9 +61,9 @@
 </div>
 
 {{-- List Settings Modal: Statuses & Custom Fields (List-Level Only) --}}
-<div x-show="showListSettingsModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+<div x-show="showListSettingsModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
     <div @click.outside="showListSettingsModal = false"
-        class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-6">
+        class="bg-white rounded-2xl shadow-2xl w-[95vw] sm:w-full max-w-2xl max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-6">
         <div class="flex items-center justify-between border-b border-slate-200 pb-3">
             <h3 class="text-base font-bold text-slate-900" x-text="'List Configuration: ' + (activeList?.name || '')"></h3>
             <button @click="showListSettingsModal = false" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
@@ -142,7 +142,7 @@
     class="fixed inset-0 z-[75] flex items-center justify-center bg-ink-primary/45 backdrop-blur-sm p-4"
 >
     <div @click.outside="if (!deletingHierarchy) deleteConfirmTarget = null"
-        class="bg-white border border-line-strong rounded-2xl shadow-modal w-full max-w-md overflow-hidden">
+        class="bg-white border border-line-strong rounded-2xl shadow-modal w-[95vw] sm:w-full max-w-md overflow-hidden">
         <div class="p-6 space-y-3">
             <div class="flex items-center gap-3">
                 <span class="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-priority-urgent flex items-center justify-center font-bold shrink-0">!</span>

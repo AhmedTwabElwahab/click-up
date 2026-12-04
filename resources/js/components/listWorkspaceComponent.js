@@ -32,8 +32,9 @@ function loadProofingModule() {
 function computeRelativePin(event, surfaceEl) {
     const rect = surfaceEl.getBoundingClientRect();
     if (!rect.width || !rect.height) return { x: 50, y: 50 };
-    const rawX = ((event.clientX - rect.left) / rect.width) * 100;
-    const rawY = ((event.clientY - rect.top) / rect.height) * 100;
+    const point = event.changedTouches?.[0] || event.touches?.[0] || event;
+    const rawX = ((point.clientX - rect.left) / rect.width) * 100;
+    const rawY = ((point.clientY - rect.top) / rect.height) * 100;
     return {
         x: Number(Math.min(100, Math.max(0, rawX)).toFixed(2)),
         y: Number(Math.min(100, Math.max(0, rawY)).toFixed(2)),
@@ -48,6 +49,8 @@ export default function listWorkspaceComponent(config) {
     let visibilityChangeHandler = null;
     let timerTickInterval = null;
     let activePdfDoc = null;
+    let proofingTouchStart = null;
+    let lastTouchPinAt = 0;
 
     return {
         // Bootstrap & Shell state
@@ -58,15 +61,18 @@ export default function listWorkspaceComponent(config) {
         activeListId: config.initialListId || null,
         totalUnresolvedCommentsCount: Number(config.unresolvedCommentsTotal || 0),
         sidebarOpen: true,
+        mobileSidebarOpen: false,
         expandedSpaces: {},
         expandedFolders: {},
+        expandedMobileFields: {},
         quickFilter: 'all',
         searchQuery: '',
         showQuickSearch: false,
         showShortcutsModal: false,
         activeView: 'list',
         calendarTitle: '',
-        calendarMode: 'dayGridMonth',
+        calendarMode: (typeof window !== 'undefined' && window.innerWidth < 768) ? 'listWeek' : 'dayGridMonth',
+        mobileWeekOffset: 0,
         ganttMode: 'Week',
         showGanttDependencies: true,
         loading: false,
@@ -211,7 +217,11 @@ export default function listWorkspaceComponent(config) {
         },
 
         toggleSidebar() {
-            this.sidebarOpen = !this.sidebarOpen;
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                this.mobileSidebarOpen = !this.mobileSidebarOpen;
+            } else {
+                this.sidebarOpen = !this.sidebarOpen;
+            }
         },
 
         toggleSpace(spaceId) {
@@ -241,6 +251,7 @@ export default function listWorkspaceComponent(config) {
         },
 
         openQuickSearch() {
+            this.mobileSidebarOpen = false;
             this.showQuickSearch = true;
             this.$nextTick(() => this.$refs.quickSearchInput?.focus());
         },
@@ -512,6 +523,7 @@ export default function listWorkspaceComponent(config) {
         // Projection & Views Lifecycle
         async selectList(listId) {
             this.activeListId = Number(listId);
+            this.mobileSidebarOpen = false;
             this.lastSyncAt = null;
             this.lastStateHash = null;
             this.selectedTask = null;
@@ -573,8 +585,12 @@ export default function listWorkspaceComponent(config) {
             } else if (requestedView === 'list' && this.groupBy === 'status') {
                 await this.initListSortables();
             } else if (requestedView === 'calendar') {
+                if (this.calendarMode === 'listWeek') {
+                    this.calendarTitle = this.mobileCalendarWeekRangeLabel();
+                    return;
+                }
                 const { mountCalendarView } = await loadCalendarModule();
-                if (this.activeView !== 'calendar') return;
+                if (this.activeView !== 'calendar' || this.calendarMode === 'listWeek') return;
                 calendarInstance = mountCalendarView(
                     this.$refs.calendarContainer,
                     this.filteredTasks(),
@@ -604,22 +620,93 @@ export default function listWorkspaceComponent(config) {
         },
 
         calendarPrev() {
+            if (this.calendarMode === 'listWeek') {
+                this.mobileWeekOffset -= 1;
+                this.calendarTitle = this.mobileCalendarWeekRangeLabel();
+                return;
+            }
             calendarInstance?.prev();
         },
 
         calendarNext() {
+            if (this.calendarMode === 'listWeek') {
+                this.mobileWeekOffset += 1;
+                this.calendarTitle = this.mobileCalendarWeekRangeLabel();
+                return;
+            }
             calendarInstance?.next();
         },
 
         calendarToday() {
+            if (this.calendarMode === 'listWeek') {
+                this.mobileWeekOffset = 0;
+                this.calendarTitle = this.mobileCalendarWeekRangeLabel();
+                return;
+            }
             calendarInstance?.today();
         },
 
         setCalendarMode(mode) {
             this.calendarMode = mode;
+            if (mode === 'listWeek') {
+                this.calendarTitle = this.mobileCalendarWeekRangeLabel();
+                if (calendarInstance) {
+                    try { calendarInstance.destroy(); } catch {}
+                    calendarInstance = null;
+                }
+                return;
+            }
             if (calendarInstance) {
                 calendarInstance.changeView(mode);
+            } else {
+                this.$nextTick(() => this.mountActiveView());
             }
+        },
+
+        mobileWeekStartUtc() {
+            const now = new Date();
+            const utc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+            const day = utc.getUTCDay();
+            const diffToMonday = day === 0 ? -6 : 1 - day;
+            utc.setUTCDate(utc.getUTCDate() + diffToMonday + (this.mobileWeekOffset * 7));
+            return utc;
+        },
+
+        mobileCalendarWeekRangeLabel() {
+            const start = this.mobileWeekStartUtc();
+            const end = new Date(start.getTime());
+            end.setUTCDate(end.getUTCDate() + 6);
+            const fmt = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+            return `${fmt(start)} – ${fmt(end)}`;
+        },
+
+        mobileCalendarWeekDays() {
+            const start = this.mobileWeekStartUtc();
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const allTasks = this.filteredTasks();
+            const days = [];
+
+            for (let i = 0; i < 7; i += 1) {
+                const d = new Date(start.getTime());
+                d.setUTCDate(d.getUTCDate() + i);
+                const iso = d.toISOString().slice(0, 10);
+                const dayTasks = allTasks.filter((t) => {
+                    const s = t.start_date ? String(t.start_date).slice(0, 10) : null;
+                    const due = t.due_date ? String(t.due_date).slice(0, 10) : null;
+                    if (s && due) return iso >= s && iso <= due;
+                    return (due || s) === iso;
+                });
+
+                days.push({
+                    iso,
+                    isToday: iso === todayIso,
+                    weekday: d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+                    label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+                    tasks: dayTasks,
+                });
+            }
+
+            return days;
         },
 
         scheduledTasksCount() {
@@ -656,6 +743,9 @@ export default function listWorkspaceComponent(config) {
                 const instance = Sortable.create(colEl, {
                     group: 'kanban-tasks',
                     animation: 150,
+                    delay: 150,
+                    delayOnTouchOnly: true,
+                    touchStartThreshold: 5,
                     ghostClass: 'sortable-ghost',
                     chosenClass: 'sortable-chosen',
                     draggable: '[data-task-card]',
@@ -689,6 +779,9 @@ export default function listWorkspaceComponent(config) {
                     group: 'list-tasks',
                     handle: '.drag-handle',
                     animation: 150,
+                    delay: 150,
+                    delayOnTouchOnly: true,
+                    touchStartThreshold: 5,
                     ghostClass: 'sortable-ghost',
                     draggable: '[data-task-row]',
                     onStart: () => {
@@ -1638,11 +1731,49 @@ export default function listWorkspaceComponent(config) {
             activePdfDoc = null;
         },
 
+        proofingImageBaseWidth() {
+            if (typeof window === 'undefined' || window.innerWidth >= 1024) return 720;
+            return Math.min(720, Math.max(300, window.innerWidth - 32));
+        },
+
+        recordProofingTouchStart(event) {
+            if (!event.touches || event.touches.length !== 1) {
+                proofingTouchStart = null;
+                return;
+            }
+            proofingTouchStart = {
+                x: event.touches[0].clientX,
+                y: event.touches[0].clientY,
+            };
+        },
+
+        handleProofingTouchEnd(event) {
+            if (!proofingTouchStart || !this.proofingAddPinMode) {
+                proofingTouchStart = null;
+                return;
+            }
+            const touch = event.changedTouches?.[0];
+            const dx = touch ? Math.abs(touch.clientX - proofingTouchStart.x) : 99;
+            const dy = touch ? Math.abs(touch.clientY - proofingTouchStart.y) : 99;
+            proofingTouchStart = null;
+
+            // Ignore pan/scroll drags; drop pin only on clean single-finger tap
+            if (dx > 10 || dy > 10) return;
+
+            lastTouchPinAt = Date.now();
+            this.placeProofingPin(event);
+        },
+
         handleProofingClick(event) {
+            if (Date.now() - lastTouchPinAt < 450) return;
+            this.placeProofingPin(event);
+        },
+
+        placeProofingPin(event) {
             if (!this.proofingAddPinMode) return;
             const surface = this.$refs.proofingSurface;
             if (!surface || !this.proofingAttachment) return;
-            if (event.target.closest('.proofing-pin')) return;
+            if (event.target?.closest?.('.proofing-pin')) return;
 
             const coords = computeRelativePin(event, surface);
             this.pendingPin = {

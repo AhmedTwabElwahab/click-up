@@ -71,6 +71,8 @@ export function mountCalendarView(containerEl, tasks, statusMap, {
         });
     }
 
+    const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+
     const calendar = new Calendar(containerEl, {
         plugins: [dayGridPlugin, interactionPlugin],
         initialView,
@@ -78,8 +80,9 @@ export function mountCalendarView(containerEl, tasks, statusMap, {
         height: 'auto',
         editable: true,
         eventResizableFromStart: true,
+        dayMaxEvents: isCompactViewport ? 2 : false,
         headerToolbar: false,
-        dayHeaderFormat: { weekday: 'short' },
+        dayHeaderFormat: { weekday: isCompactViewport ? 'narrow' : 'short' },
         events,
         datesSet(info) {
             if (onTitleChange) {

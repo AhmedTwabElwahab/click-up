@@ -1,8 +1,8 @@
-{{-- VIEW 2: KANBAN BOARD VIEW (Pixel-Accurate Translation of design.pdf Page 2) --}}
-<div data-view-board x-show="activeListId && activeView === 'board'" x-cloak class="flex-1 overflow-auto bg-white px-7 pb-8 pt-2">
-    <div class="flex gap-5 items-start min-h-[calc(100vh-250px)]">
+{{-- VIEW 2: KANBAN BOARD VIEW (Snap-Swipe Mobile / Multi-Column Desktop design.pdf Page 2) --}}
+<div data-view-board x-show="activeListId && activeView === 'board'" x-cloak class="flex-1 overflow-x-auto overflow-y-auto snap-x snap-mandatory md:snap-none no-scrollbar bg-white px-4 md:px-7 pb-8 pt-2">
+    <div class="flex gap-3.5 md:gap-5 items-start min-h-[calc(100vh-250px)] w-max md:w-auto">
         <template x-for="status in statuses" :key="status.id">
-            <section class="w-[310px] shrink-0 bg-surface-subtle rounded-xl border border-line/80 p-3 flex flex-col">
+            <section class="w-[85vw] sm:w-80 md:w-[310px] shrink-0 snap-center md:snap-align-none bg-surface-subtle rounded-xl border border-line/80 p-3 flex flex-col">
                 {{-- Column Header --}}
                 <div class="px-1 pb-3 flex items-center justify-between">
                     <div class="flex items-center gap-2 min-w-0">
@@ -67,7 +67,7 @@
                                     type="button"
                                     @click.stop="isTimerRunningForTask(task.id) ? stopTimer(task.id) : startTimer(task.id)"
                                     :title="isTimerRunningForTask(task.id) ? 'Stop timer' : 'Start timer'"
-                                    class="w-6 h-6 rounded-md inline-flex items-center justify-center shrink-0 transition"
+                                    class="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 md:w-6 md:h-6 rounded-lg md:rounded-md inline-flex items-center justify-center shrink-0 transition"
                                     :class="isTimerRunningForTask(task.id) ? 'bg-brand-50 text-brand-600' : 'text-ink-faint hover:text-brand-600 hover:bg-surface-hover'"
                                 >
                                     <span x-show="isTimerRunningForTask(task.id)" class="w-2.5 h-2.5 rounded-[2px] border-[1.75px] border-brand-600"></span>
@@ -130,7 +130,7 @@
                             x-model="quickTaskTitle[status.id]"
                             @keydown.escape="inlineAddStatusId = null"
                             placeholder="Task title…"
-                            class="w-full text-xs bg-white border border-brand-200 rounded-lg px-3 py-2 text-ink-primary placeholder:text-ink-faint focus:border-brand-600 outline-none shadow-card"
+                            class="w-full text-base md:text-xs bg-white border border-brand-200 rounded-lg px-3 py-2 text-ink-primary placeholder:text-ink-faint focus:border-brand-600 outline-none shadow-card"
                         >
                         <div class="flex items-center gap-1.5">
                             <x-ui.button type="submit" variant="primary" size="xs">Add</x-ui.button>

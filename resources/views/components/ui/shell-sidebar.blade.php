@@ -3,23 +3,30 @@
     'canViewActivity' => false,
 ])
 
+{{-- Mobile Off-Canvas Backdrop Overlay (< lg) --}}
+<div
+    data-mobile-sidebar-backdrop
+    x-show="mobileSidebarOpen"
+    x-cloak
+    x-transition.opacity.duration.150ms
+    @click="mobileSidebarOpen = false"
+    class="fixed inset-0 z-40 bg-ink-primary/40 backdrop-blur-[1px] lg:hidden"
+></div>
+
 <aside
     data-shell-sidebar
-    x-show="sidebarOpen"
-    x-transition:enter="transition ease-out duration-150"
-    x-transition:enter-start="-translate-x-full opacity-0"
-    x-transition:enter-end="translate-x-0 opacity-100"
-    x-transition:leave="transition ease-in duration-120"
-    x-transition:leave-start="translate-x-0 opacity-100"
-    x-transition:leave-end="-translate-x-full opacity-0"
-    class="w-sidebar bg-surface-sidebar border-r border-line flex flex-col shrink-0 select-none h-full"
+    :class="[
+        mobileSidebarOpen ? 'translate-x-0 shadow-modal pointer-events-auto' : '-translate-x-full pointer-events-none lg:pointer-events-auto lg:translate-x-0',
+        sidebarOpen ? 'lg:flex' : 'lg:hidden',
+    ]"
+    class="fixed inset-y-0 left-0 z-50 lg:static lg:z-auto w-[260px] max-w-[85vw] lg:w-sidebar bg-surface-sidebar border-r border-line flex flex-col shrink-0 select-none h-full transition-transform duration-200 ease-out"
 >
     {{-- Workspace Switcher Header --}}
-    <div class="h-topbar px-3.5 flex items-center justify-between shrink-0 relative" x-data="{ wsMenuOpen: false }">
+    <div class="h-14 lg:h-topbar px-3.5 flex items-center justify-between gap-1 shrink-0 relative" x-data="{ wsMenuOpen: false }">
         <button
             type="button"
             @click="wsMenuOpen = !wsMenuOpen"
-            class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded-lg hover:bg-surface-hover transition"
+            class="flex-1 min-w-0 flex items-center justify-between gap-2 py-1.5 px-1 rounded-lg hover:bg-surface-hover transition"
         >
             <div class="flex items-center gap-2.5 min-w-0">
                 <span class="w-7 h-7 rounded-[7px] bg-ink-primary text-white font-semibold text-13 flex items-center justify-center shrink-0">
@@ -30,6 +37,16 @@
             <svg class="w-3.5 h-3.5 text-ink-faint shrink-0 transition-transform" :class="wsMenuOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="m19 9-7 7-7-7" />
             </svg>
+        </button>
+
+        {{-- Mobile Drawer Close Button --}}
+        <button
+            type="button"
+            @click="mobileSidebarOpen = false"
+            aria-label="Close navigation drawer"
+            class="lg:hidden min-w-[40px] min-h-[40px] rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition shrink-0"
+        >
+            ✕
         </button>
 
         {{-- Workspace Popover --}}
@@ -66,7 +83,7 @@
             @endif
             <button
                 type="button"
-                @click="wsMenuOpen = false; showNewWorkspaceModal = true"
+                @click="wsMenuOpen = false; mobileSidebarOpen = false; showNewWorkspaceModal = true"
                 class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-13 text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition"
             >
                 <span>+</span>
@@ -96,8 +113,8 @@
     <nav class="px-2.5 space-y-0.5 mb-5 shrink-0" aria-label="Workspace shortcuts">
         <button
             type="button"
-            @click="quickFilter = (quickFilter === 'my_tasks' ? 'all' : 'my_tasks')"
-            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-13 font-medium transition"
+            @click="quickFilter = (quickFilter === 'my_tasks' ? 'all' : 'my_tasks'); mobileSidebarOpen = false"
+            class="w-full flex items-center justify-between px-2.5 py-2 lg:py-1.5 rounded-lg text-13 font-medium transition"
             :class="quickFilter === 'my_tasks' ? 'bg-brand-50 text-brand-600' : 'text-ink-secondary hover:bg-surface-hover'"
         >
             <span class="flex items-center gap-2.5">
@@ -110,8 +127,8 @@
 
         <button
             type="button"
-            @click="quickFilter = (quickFilter === 'assigned_comments' ? 'all' : 'assigned_comments')"
-            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-13 font-medium transition"
+            @click="quickFilter = (quickFilter === 'assigned_comments' ? 'all' : 'assigned_comments'); mobileSidebarOpen = false"
+            class="w-full flex items-center justify-between px-2.5 py-2 lg:py-1.5 rounded-lg text-13 font-medium transition"
             :class="quickFilter === 'assigned_comments' ? 'bg-brand-50 text-brand-600' : 'text-ink-secondary hover:bg-surface-hover'"
         >
             <span class="flex items-center gap-2.5">
@@ -173,7 +190,7 @@
                             </button>
                         </template>
 
-                        <div x-show="!isRenaming('space', space.id)" class="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                        <div x-show="!isRenaming('space', space.id)" class="flex lg:hidden lg:group-hover:flex items-center gap-0.5 shrink-0">
                             <button type="button" @click="openNewFolderModal(space.id)" title="Add Folder"
                                 class="px-1.5 py-0.5 rounded text-[10px] font-medium text-ink-muted hover:text-ink-primary hover:bg-white">+F</button>
                             <button type="button" @click="openNewListModal(space.id, null)" title="Add List"
@@ -234,7 +251,7 @@
                                         </button>
                                     </template>
 
-                                    <div x-show="!isRenaming('folder', folder.id)" class="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                                    <div x-show="!isRenaming('folder', folder.id)" class="flex lg:hidden lg:group-hover:flex items-center gap-0.5 shrink-0">
                                         <button type="button" @click="openNewListModal(space.id, folder.id)" title="Add List to Folder"
                                             class="w-5 h-5 flex items-center justify-center rounded text-xs text-ink-muted hover:text-ink-primary hover:bg-white">+</button>
                                         @if ($canManageMembers)
@@ -303,7 +320,7 @@
                                                     x-show="!isRenaming('list', list.id)"
                                                     @click.stop="hierarchyMenuKey = (hierarchyMenuKey === `list-${list.id}` ? null : `list-${list.id}`)"
                                                     title="List actions"
-                                                    class="hidden group-hover:flex absolute right-1.5 px-1 py-0.5 rounded text-xs text-ink-muted hover:text-ink-primary hover:bg-white"
+                                                    class="flex lg:hidden lg:group-hover:flex absolute right-1.5 px-1.5 py-1 lg:px-1 lg:py-0.5 rounded text-xs text-ink-muted hover:text-ink-primary hover:bg-white"
                                                 >···</button>
 
                                                 <div
@@ -368,7 +385,7 @@
                                         x-show="!isRenaming('list', list.id)"
                                         @click.stop="hierarchyMenuKey = (hierarchyMenuKey === `list-${list.id}` ? null : `list-${list.id}`)"
                                         title="List actions"
-                                        class="hidden group-hover:flex absolute right-1.5 px-1 py-0.5 rounded text-xs text-ink-muted hover:text-ink-primary hover:bg-white"
+                                        class="flex lg:hidden lg:group-hover:flex absolute right-1.5 px-1.5 py-1 lg:px-1 lg:py-0.5 rounded text-xs text-ink-muted hover:text-ink-primary hover:bg-white"
                                     >···</button>
 
                                     <div
@@ -419,7 +436,7 @@
 
         <button
             type="button"
-            @click="showShortcutsModal = true"
+            @click="mobileSidebarOpen = false; showShortcutsModal = true"
             class="w-full flex items-center gap-2 px-1.5 py-1 rounded-lg text-13 text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition"
         >
             <svg class="w-4 h-4 text-ink-faint shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">

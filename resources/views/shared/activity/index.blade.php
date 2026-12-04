@@ -13,29 +13,30 @@
     class="min-h-screen bg-[#F8FAFC] text-slate-900"
 >
     {{-- Top Navigation Header --}}
-    <header class="h-14 bg-white border-b border-[#E2E8F0] px-6 flex items-center justify-between">
-        <div class="flex items-center gap-3 text-13">
+    <header class="sticky top-0 z-30 h-14 bg-white border-b border-[#E2E8F0] px-4 sm:px-6 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 sm:gap-3 text-13 min-w-0">
             <a href="{{ route('app.index') }}"
-                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium transition">
+                class="inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium transition shrink-0">
                 <span>←</span>
-                <span>Back to Workspace</span>
+                <span class="hidden sm:inline">Back to Workspace</span>
+                <span class="sm:hidden">Back</span>
             </a>
+            <span class="hidden sm:inline text-slate-300">/</span>
+            <span class="hidden sm:inline font-medium text-slate-500 truncate">{{ $workspace['name'] }}</span>
             <span class="text-slate-300">/</span>
-            <span class="font-medium text-slate-500">{{ $workspace['name'] }}</span>
-            <span class="text-slate-300">/</span>
-            <span class="font-semibold text-slate-900">Activity Log</span>
+            <span class="font-semibold text-slate-900 truncate">Activity Log</span>
         </div>
 
-        <div class="text-xs text-slate-500 tabular-nums">
-            <span x-text="`${meta.total} recorded events`"></span>
+        <div class="text-xs text-slate-500 tabular-nums shrink-0">
+            <span x-text="`${meta.total} events`"></span>
         </div>
     </header>
 
-    <main class="max-w-4xl mx-auto px-6 py-8 space-y-6">
+    <main class="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
         {{-- Page Title --}}
         <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
-                <h1 class="text-2xl font-semibold tracking-tight text-slate-900">Workspace Activity</h1>
+                <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Workspace Activity</h1>
                 <p class="text-13 text-slate-500 mt-1">
                     Chronological audit trail across spaces, tasks, proofing reviews, time entries, and team roles.
                 </p>
@@ -43,12 +44,12 @@
         </div>
 
         {{-- Filter Bar Card --}}
-        <div class="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-card flex flex-wrap items-center gap-3">
+        <div class="bg-white border border-[#E2E8F0] rounded-xl p-3.5 sm:p-4 shadow-card grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
             <select
                 x-model="filters.user_id"
                 @change="applyFilters()"
                 aria-label="Filter by member"
-                class="text-xs font-medium bg-white border border-[#E2E8F0] rounded-lg px-3 py-2 text-slate-700 outline-none focus:border-[#4F46E5]"
+                class="w-full sm:w-auto text-base sm:text-xs font-medium bg-white border border-[#E2E8F0] rounded-lg px-3 py-2 text-slate-700 outline-none focus:border-[#4F46E5]"
             >
                 <option value="">All members</option>
                 <template x-for="m in members" :key="m.id">
@@ -60,7 +61,7 @@
                 x-model="filters.event"
                 @change="applyFilters()"
                 aria-label="Filter by event"
-                class="text-xs font-medium bg-white border border-[#E2E8F0] rounded-lg px-3 py-2 text-slate-700 outline-none focus:border-[#4F46E5]"
+                class="w-full sm:w-auto text-base sm:text-xs font-medium bg-white border border-[#E2E8F0] rounded-lg px-3 py-2 text-slate-700 outline-none focus:border-[#4F46E5]"
             >
                 <option value="">All event types</option>
                 <template x-for="ev in events" :key="ev">
@@ -68,21 +69,21 @@
                 </template>
             </select>
 
-            <div class="flex items-center gap-1.5 text-xs text-slate-500">
+            <div class="grid grid-cols-[1fr_auto_1fr] sm:flex items-center gap-1.5 text-xs text-slate-500">
                 <input
                     type="date"
                     x-model="filters.date_from"
                     @change="applyFilters()"
                     aria-label="From date"
-                    class="bg-white border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-[#4F46E5]"
+                    class="w-full sm:w-auto bg-white border border-[#E2E8F0] rounded-lg px-2.5 py-2 sm:py-1.5 text-base sm:text-xs text-slate-700 outline-none focus:border-[#4F46E5]"
                 >
-                <span>→</span>
+                <span class="text-center">→</span>
                 <input
                     type="date"
                     x-model="filters.date_to"
                     @change="applyFilters()"
                     aria-label="To date"
-                    class="bg-white border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-[#4F46E5]"
+                    class="w-full sm:w-auto bg-white border border-[#E2E8F0] rounded-lg px-2.5 py-2 sm:py-1.5 text-base sm:text-xs text-slate-700 outline-none focus:border-[#4F46E5]"
                 >
             </div>
 
@@ -91,12 +92,12 @@
                 x-show="hasFilters()"
                 x-cloak
                 @click="resetFilters()"
-                class="ml-auto text-xs font-medium text-[#4F46E5] hover:underline"
+                class="sm:ml-auto text-left sm:text-right text-xs font-medium text-[#4F46E5] hover:underline py-1"
             >
                 Reset filters
             </button>
 
-            <span x-show="loading" x-cloak class="ml-auto text-xs text-[#4F46E5] animate-pulse">Loading…</span>
+            <span x-show="loading" x-cloak class="sm:ml-auto text-xs text-[#4F46E5] animate-pulse">Loading…</span>
         </div>
 
         {{-- Day-Grouped Vertical Timeline --}}
@@ -113,13 +114,13 @@
                             <article class="relative bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-card hover:border-slate-300 transition">
                                 <span class="absolute -left-[19px] top-5 w-2.5 h-2.5 rounded-full bg-[#4F46E5] ring-4 ring-[#F8FAFC]"></span>
 
-                                <div class="flex items-start justify-between gap-4">
+                                <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
                                     <div class="flex items-start gap-3 min-w-0">
                                         <span class="w-8 h-8 rounded-full bg-indigo-50 border border-indigo-100 text-[#4F46E5] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5"
                                             x-text="initials(item.user?.name || 'System')"></span>
 
                                         <div class="min-w-0 space-y-1.5">
-                                            <p class="text-13 text-slate-700 leading-relaxed">
+                                            <p class="text-13 text-slate-700 leading-relaxed break-words">
                                                 <span class="font-semibold text-slate-900" x-text="item.user?.name || 'System'"></span>
                                                 <span class="mx-1 text-slate-500" x-text="activityActionPhrase(item)"></span>
                                                 <span class="font-semibold text-slate-900" x-text="item.subject_title"></span>
@@ -139,12 +140,12 @@
 
                                             {{-- Comment / Proofing Excerpt --}}
                                             <p x-show="item.properties?.excerpt"
-                                                class="text-xs text-slate-500 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg px-3 py-1.5 italic"
+                                                class="text-xs text-slate-500 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg px-3 py-1.5 italic break-words"
                                                 x-text="`“${item.properties.excerpt}”`"></p>
                                         </div>
                                     </div>
 
-                                    <div class="text-right shrink-0 space-y-1">
+                                    <div class="flex sm:block items-center justify-between pl-11 sm:pl-0 sm:text-right shrink-0 sm:space-y-1">
                                         <span class="block text-2xs text-slate-400 tabular-nums"
                                             :title="item.created_at"
                                             x-text="activityRelativeTime(item.created_at)"></span>

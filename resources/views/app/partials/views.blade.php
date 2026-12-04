@@ -6,30 +6,32 @@
 {{-- Active List Header, Underline View Tabs, and Filter Toolbar (design.pdf Pages 1–4) --}}
 <div x-show="activeListId" x-cloak class="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
     {{-- Page Title Row --}}
-    <div class="px-7 pt-6 pb-3 flex flex-wrap items-start justify-between gap-4 shrink-0">
+    <div class="px-4 lg:px-7 pt-3 lg:pt-6 pb-2 lg:pb-3 flex flex-wrap items-center lg:items-start justify-between gap-2 lg:gap-4 shrink-0">
         <div class="min-w-0">
-            <h1 class="text-page-title text-ink-primary truncate" x-text="activeList?.name || 'Tasks'"></h1>
-            <p class="text-13 text-ink-muted mt-0.5">
+            <h1 class="hidden lg:block text-page-title text-ink-primary truncate" x-text="activeList?.name || 'Tasks'"></h1>
+            <p class="hidden sm:block text-13 text-ink-muted lg:mt-0.5">
                 Focused execution across List, Board, Calendar, and Gantt views.
             </p>
         </div>
 
-        <div class="flex items-center gap-3.5 shrink-0">
-            <span class="text-13 text-ink-muted tabular-nums" x-text="`${filteredTasks().length} ${filteredTasks().length === 1 ? 'task' : 'tasks'}`"></span>
-            <x-ui.button variant="primary" size="md" @click="triggerQuickAdd(statuses[0]?.id)">
-                <span>+</span>
-                <span>Add task</span>
-            </x-ui.button>
+        <div class="flex items-center gap-3.5 shrink-0 ml-auto">
+            <span class="text-xs lg:text-13 text-ink-muted tabular-nums" x-text="`${filteredTasks().length} ${filteredTasks().length === 1 ? 'task' : 'tasks'}`"></span>
+            <div class="hidden lg:inline-flex">
+                <x-ui.button variant="primary" size="md" @click="triggerQuickAdd(statuses[0]?.id)">
+                    <span>+</span>
+                    <span>Add task</span>
+                </x-ui.button>
+            </div>
         </div>
     </div>
 
-    {{-- Underline View Switcher Tabs: List | Board | Calendar | Gantt --}}
-    <div class="px-7 border-b border-line flex items-center gap-6 shrink-0" role="tablist">
+    {{-- Horizontal Scrollable Underline View Switcher Tabs: List | Board | Calendar | Gantt --}}
+    <div class="px-4 lg:px-7 border-b border-line flex items-center gap-5 lg:gap-6 shrink-0 overflow-x-auto no-scrollbar" role="tablist">
         <button
             type="button"
             role="tab"
             @click="setView('list')"
-            class="pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px transition"
+            class="min-h-[40px] lg:min-h-0 pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px shrink-0 whitespace-nowrap transition"
             :class="activeView === 'list' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent hover:text-ink-primary'"
         >
             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -42,7 +44,7 @@
             type="button"
             role="tab"
             @click="setView('board')"
-            class="pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px transition"
+            class="min-h-[40px] lg:min-h-0 pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px shrink-0 whitespace-nowrap transition"
             :class="activeView === 'board' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent hover:text-ink-primary'"
         >
             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -56,7 +58,7 @@
             type="button"
             role="tab"
             @click="setView('calendar')"
-            class="pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px transition"
+            class="min-h-[40px] lg:min-h-0 pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px shrink-0 whitespace-nowrap transition"
             :class="activeView === 'calendar' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent hover:text-ink-primary'"
         >
             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -69,7 +71,7 @@
             type="button"
             role="tab"
             @click="setView('gantt')"
-            class="pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px transition"
+            class="min-h-[40px] lg:min-h-0 pb-2.5 pt-1 text-13 font-medium inline-flex items-center gap-2 border-b-2 -mb-px shrink-0 whitespace-nowrap transition"
             :class="activeView === 'gantt' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent hover:text-ink-primary'"
         >
             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -80,7 +82,7 @@
     </div>
 
     {{-- Filter & Controls Bar (List / Board shared toolbar) --}}
-    <div class="px-7 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-white">
+    <div class="px-4 lg:px-7 py-2.5 lg:py-3 flex flex-wrap items-center justify-between gap-2 lg:gap-3 shrink-0 bg-white">
         <div class="flex flex-wrap items-center gap-2">
             {{-- Filter by Priority Popover --}}
             <div class="relative">
@@ -171,8 +173,8 @@
         </div>
 
         {{-- Right Controls: List & Board Search + Fields --}}
-        <div class="flex items-center gap-3" x-show="activeView === 'list' || activeView === 'board'">
-            <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-transparent focus-within:border-line-strong focus-within:bg-surface-subtle transition">
+        <div class="flex items-center gap-2 sm:gap-3 w-full sm:w-auto" x-show="activeView === 'list' || activeView === 'board'">
+            <div class="flex-1 sm:flex-none flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-line sm:border-transparent focus-within:border-line-strong focus-within:bg-surface-subtle transition">
                 <svg class="w-3.5 h-3.5 text-ink-faint shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z" />
                 </svg>
@@ -181,7 +183,7 @@
                     x-model="searchQuery"
                     placeholder="Search tasks"
                     aria-label="Search tasks"
-                    class="w-36 focus:w-48 transition-all text-xs bg-transparent text-ink-primary placeholder:text-ink-faint outline-none"
+                    class="w-full sm:w-36 sm:focus:w-48 transition-all text-base sm:text-xs bg-transparent text-ink-primary placeholder:text-ink-faint outline-none"
                 >
             </div>
 
@@ -191,35 +193,38 @@
         </div>
 
         {{-- Right Controls: Calendar Navigation (Page 3) --}}
-        <div class="flex items-center gap-2" x-show="activeView === 'calendar'" x-cloak>
-            <span class="text-sm font-semibold text-ink-primary mr-2" x-text="calendarTitle || currentMonthYearLabel()"></span>
-            <x-ui.button variant="secondary" size="sm" @click="calendarToday()">Today</x-ui.button>
-            <div class="inline-flex items-center bg-white border border-line-strong rounded-lg shadow-card overflow-hidden">
-                <button type="button" @click="calendarPrev()" title="Previous"
-                    class="px-2.5 py-1.5 text-xs text-ink-secondary hover:bg-surface-subtle transition">‹</button>
-                <button type="button" @click="calendarNext()" title="Next"
-                    class="px-2.5 py-1.5 text-xs text-ink-secondary hover:bg-surface-subtle border-l border-line transition">›</button>
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end" x-show="activeView === 'calendar'" x-cloak>
+            <span class="text-sm font-semibold text-ink-primary mr-1 truncate" x-text="calendarTitle || currentMonthYearLabel()"></span>
+            <div class="flex items-center gap-1.5">
+                <x-ui.button variant="secondary" size="sm" @click="calendarToday()">Today</x-ui.button>
+                <div class="inline-flex items-center bg-white border border-line-strong rounded-lg shadow-card overflow-hidden">
+                    <button type="button" @click="calendarPrev()" title="Previous"
+                        class="px-3 sm:px-2.5 py-1.5 text-xs text-ink-secondary hover:bg-surface-subtle transition">‹</button>
+                    <button type="button" @click="calendarNext()" title="Next"
+                        class="px-3 sm:px-2.5 py-1.5 text-xs text-ink-secondary hover:bg-surface-subtle border-l border-line transition">›</button>
+                </div>
+                <select
+                    :value="calendarMode"
+                    @change="setCalendarMode($event.target.value)"
+                    aria-label="Calendar view mode"
+                    class="bg-white border border-line-strong rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-medium text-ink-secondary shadow-card outline-none"
+                >
+                    <option value="listWeek">Agenda</option>
+                    <option value="dayGridMonth">Month</option>
+                    <option value="dayGridWeek">Week</option>
+                </select>
             </div>
-            <select
-                :value="calendarMode"
-                @change="setCalendarMode($event.target.value)"
-                aria-label="Calendar view mode"
-                class="bg-white border border-line-strong rounded-lg px-2.5 py-1.5 text-xs font-medium text-ink-secondary shadow-card outline-none"
-            >
-                <option value="dayGridMonth">Month</option>
-                <option value="dayGridWeek">Week</option>
-            </select>
         </div>
 
         {{-- Right Controls: Gantt Navigation (Page 4) --}}
-        <div class="flex items-center gap-2" x-show="activeView === 'gantt'" x-cloak>
-            <span class="text-xs font-medium text-ink-muted mr-1" x-text="currentMonthYearLabel()"></span>
+        <div class="flex items-center gap-2 ml-auto sm:ml-0" x-show="activeView === 'gantt'" x-cloak>
+            <span class="hidden sm:inline text-xs font-medium text-ink-muted mr-1" x-text="currentMonthYearLabel()"></span>
             <x-ui.button variant="secondary" size="sm" @click="ganttToday()">Today</x-ui.button>
             <select
                 :value="ganttMode"
                 @change="setGanttMode($event.target.value)"
                 aria-label="Gantt zoom scale"
-                class="bg-white border border-line-strong rounded-lg px-2.5 py-1.5 text-xs font-medium text-ink-secondary shadow-card outline-none"
+                class="bg-white border border-line-strong rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-medium text-ink-secondary shadow-card outline-none"
             >
                 <option value="Day">Day</option>
                 <option value="Week">Week</option>

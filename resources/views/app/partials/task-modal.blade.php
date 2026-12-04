@@ -1,31 +1,31 @@
-{{-- TASK DETAIL MODAL (Pixel-Accurate Translation of design.pdf Page 5) --}}
+{{-- TASK DETAIL MODAL (Mobile Full-Screen Bottom-Sheet < lg / Split-Screen Desktop design.pdf Page 5) --}}
 <div
     data-task-modal
     x-show="selectedTask"
     x-cloak
     x-transition.opacity.duration.150ms
-    class="fixed inset-0 z-50 flex items-center justify-center bg-ink-primary/40 backdrop-blur-sm p-4"
+    class="fixed inset-0 z-50 flex items-end lg:items-center justify-center bg-ink-primary/40 backdrop-blur-sm p-0 lg:p-4"
 >
     <div
         @click.outside="if (!proofingAttachment) selectedTask = null"
-        class="bg-white rounded-2xl shadow-modal w-full max-w-[980px] max-h-[90vh] flex flex-col overflow-hidden border border-line-strong"
+        class="bg-white rounded-t-2xl lg:rounded-2xl shadow-modal w-full h-[96dvh] lg:h-auto lg:max-w-[980px] lg:max-h-[90vh] flex flex-col overflow-hidden border-t lg:border border-line-strong"
     >
-        {{-- Modal Top Utility Bar: List / TASK-ID | Copy link · Save · Overflow · Close --}}
-        <div class="px-6 py-3 border-b border-line flex items-center justify-between gap-4 shrink-0 bg-white">
-            <div class="flex items-center gap-2 text-xs text-ink-faint min-w-0">
-                <span class="truncate text-ink-muted" x-text="activeList?.name || 'List'"></span>
+        {{-- Sticky Modal Top Utility Bar: List / TASK-ID | Copy link · Save · Overflow · Close --}}
+        <div class="sticky top-0 z-20 px-4 lg:px-6 py-2.5 lg:py-3 border-b border-line flex items-center justify-between gap-2 lg:gap-4 shrink-0 bg-white">
+            <div class="flex items-center gap-1.5 sm:gap-2 text-xs text-ink-faint min-w-0">
+                <span class="truncate text-ink-muted max-w-[110px] sm:max-w-none" x-text="activeList?.name || 'List'"></span>
                 <span>/</span>
-                <span class="font-medium text-ink-faint tabular-nums" x-text="`TASK-${selectedTask?.id || ''}`"></span>
-                <span x-show="selectedTask?.parent_id" class="px-1.5 py-0.5 rounded bg-brand-50 text-brand-600 text-[10px] font-semibold">
+                <span class="font-medium text-ink-faint tabular-nums shrink-0" x-text="`TASK-${selectedTask?.id || ''}`"></span>
+                <span x-show="selectedTask?.parent_id" class="px-1.5 py-0.5 rounded bg-brand-50 text-brand-600 text-[10px] font-semibold shrink-0">
                     Subtask
                 </span>
             </div>
 
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                     type="button"
                     @click="copyTaskLink()"
-                    class="px-2.5 py-1 rounded-md text-xs font-medium text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition"
+                    class="hidden sm:inline-flex px-2.5 py-1 rounded-md text-xs font-medium text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition"
                 >
                     Copy link
                 </button>
@@ -34,24 +34,28 @@
                     Save
                 </x-ui.button>
 
-                {{-- Overflow Menu (Dependencies / Delete) --}}
+                {{-- Overflow Menu (Copy Link on Mobile / Dependencies / Delete) --}}
                 <div class="relative">
                     <button
                         type="button"
                         @click="showTaskOverflowMenu = !showTaskOverflowMenu"
-                        class="w-7 h-7 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition"
+                        class="min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 lg:w-7 lg:h-7 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition"
                         title="More actions"
                     >···</button>
 
                     <div x-show="showTaskOverflowMenu" x-cloak @click.outside="showTaskOverflowMenu = false"
-                        class="absolute right-0 top-9 z-40 w-44 bg-white border border-line-strong rounded-xl shadow-modal p-1.5 space-y-0.5 text-xs">
+                        class="absolute right-0 top-10 lg:top-9 z-40 w-48 bg-white border border-line-strong rounded-xl shadow-modal p-1.5 space-y-0.5 text-xs">
+                        <button type="button" @click="copyTaskLink(); showTaskOverflowMenu = false"
+                            class="sm:hidden w-full text-left px-2.5 py-2 rounded-lg text-ink-secondary hover:bg-surface-hover">
+                            Copy task link
+                        </button>
                         <button type="button" x-show="selectedTask && !selectedTask.parent_id"
-                            @click="showDependencyForm = !showDependencyForm; showTaskOverflowMenu = false"
-                            class="w-full text-left px-2.5 py-1.5 rounded-lg text-ink-secondary hover:bg-surface-hover">
+                            @click="taskModalTab = 'subtasks'; showDependencyForm = !showDependencyForm; showTaskOverflowMenu = false"
+                            class="w-full text-left px-2.5 py-2 lg:py-1.5 rounded-lg text-ink-secondary hover:bg-surface-hover">
                             Manage dependencies
                         </button>
                         <button type="button" @click="showTaskOverflowMenu = false; deleteSelectedTask()"
-                            class="w-full text-left px-2.5 py-1.5 rounded-lg text-priority-urgent hover:bg-rose-50 font-medium">
+                            class="w-full text-left px-2.5 py-2 lg:py-1.5 rounded-lg text-priority-urgent hover:bg-rose-50 font-medium">
                             Delete task
                         </button>
                     </div>
@@ -60,23 +64,73 @@
                 <button
                     type="button"
                     @click="selectedTask = null"
-                    class="w-7 h-7 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition text-sm"
+                    class="min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 lg:w-7 lg:h-7 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-surface-hover transition text-sm"
                     title="Close"
                 >✕</button>
             </div>
         </div>
 
-        {{-- Two-Column Modal Body --}}
-        <div class="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-line">
+        {{-- Mobile Sheet Tab Switcher (< lg): Details | Subtasks | Comments | Time --}}
+        <div
+            data-task-mobile-tabs
+            class="lg:hidden px-3 border-b border-line bg-surface-subtle/70 flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0"
+            role="tablist"
+        >
+            <button
+                type="button"
+                @click="taskModalTab = 'details'"
+                class="min-h-[42px] px-3 text-xs font-medium border-b-2 -mb-px shrink-0 transition"
+                :class="taskModalTab === 'details' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent'"
+            >
+                Details
+            </button>
+            <button
+                type="button"
+                x-show="selectedTask && !selectedTask.parent_id"
+                @click="taskModalTab = 'subtasks'"
+                class="min-h-[42px] px-3 text-xs font-medium border-b-2 -mb-px shrink-0 inline-flex items-center gap-1.5 transition"
+                :class="taskModalTab === 'subtasks' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent'"
+            >
+                <span>Subtasks</span>
+                <span x-show="subtaskStats(selectedTask).total > 0" class="text-[10px] px-1.5 py-0.5 rounded-full bg-surface-muted text-ink-secondary tabular-nums"
+                    x-text="subtaskStats(selectedTask).total"></span>
+            </button>
+            <button
+                type="button"
+                @click="taskModalTab = 'comments'"
+                class="min-h-[42px] px-3 text-xs font-medium border-b-2 -mb-px shrink-0 inline-flex items-center gap-1.5 transition"
+                :class="taskModalTab === 'comments' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent'"
+            >
+                <span>Comments</span>
+                <span x-show="(selectedTask?.comments || []).length > 0" class="text-[10px] px-1.5 py-0.5 rounded-full tabular-nums"
+                    :class="unresolvedAssignedComments().length > 0 ? 'bg-brand-50 text-brand-600 font-semibold' : 'bg-surface-muted text-ink-secondary'"
+                    x-text="(selectedTask?.comments || []).length"></span>
+            </button>
+            <button
+                type="button"
+                @click="taskModalTab = 'time'"
+                class="min-h-[42px] px-3 text-xs font-medium border-b-2 -mb-px shrink-0 inline-flex items-center gap-1.5 transition"
+                :class="taskModalTab === 'time' ? 'text-brand-600 border-brand-600' : 'text-ink-muted border-transparent'"
+            >
+                <span>Time</span>
+                <span x-show="isTimerRunningForTask(selectedTask?.id)" class="w-1.5 h-1.5 rounded-full bg-brand-600 animate-pulse"></span>
+            </button>
+        </div>
+
+        {{-- Two-Column Desktop / Tabbed Mobile Sheet Body --}}
+        <div class="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-line">
             {{-- LEFT PANEL: Task Details, Metadata, Time Tracking, Description, Subtasks, Attachments --}}
-            <div class="lg:col-span-7 p-6 space-y-6 overflow-y-auto shell-scroll bg-white">
-                {{-- Title + Status/Priority/Unresolved Strip --}}
-                <div class="space-y-3">
+            <div
+                :class="taskModalTab === 'comments' ? 'hidden lg:block' : 'block'"
+                class="lg:col-span-7 p-4 sm:p-6 space-y-6 overflow-y-auto shell-scroll bg-white"
+            >
+                {{-- Title + Status/Priority/Unresolved Strip (Visible on Details mobile tab + Desktop) --}}
+                <div :class="taskModalTab === 'details' ? 'space-y-3' : 'hidden lg:block lg:space-y-3'">
                     <input
                         type="text"
                         x-model="taskForm.title"
                         @blur="saveTaskModal()"
-                        class="w-full text-[22px] font-semibold tracking-tight text-ink-primary bg-transparent border-b border-transparent focus:border-brand-500 outline-none pb-0.5"
+                        class="w-full text-xl sm:text-[22px] font-semibold tracking-tight text-ink-primary bg-transparent border-b border-transparent focus:border-brand-500 outline-none pb-0.5"
                     >
 
                     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -90,7 +144,7 @@
                                     x-model="taskForm.status_id"
                                     @change="saveTaskModal()"
                                     aria-label="Task status"
-                                    class="bg-transparent outline-none cursor-pointer font-medium pr-1"
+                                    class="bg-transparent outline-none cursor-pointer font-medium pr-1 text-base sm:text-xs"
                                 >
                                     <template x-for="st in statuses" :key="st.id">
                                         <option :value="st.id" x-text="st.name" class="text-ink-primary bg-white"></option>
@@ -103,7 +157,7 @@
                                 x-model="taskForm.priority"
                                 @change="saveTaskModal()"
                                 aria-label="Task priority"
-                                class="text-xs bg-transparent outline-none cursor-pointer"
+                                class="text-base sm:text-xs bg-transparent outline-none cursor-pointer"
                                 :class="priorityTextClass(taskForm.priority)"
                             >
                                 <option value="" class="text-ink-muted">No priority</option>
@@ -117,7 +171,7 @@
                         <button
                             type="button"
                             x-show="unresolvedAssignedComments().length > 0"
-                            @click="commentFilter = 'unresolved'"
+                            @click="taskModalTab = 'comments'; taskRightTab = 'comments'; commentFilter = 'unresolved'"
                             class="text-xs font-medium text-brand-600 hover:underline tabular-nums"
                             x-text="`${unresolvedAssignedComments().length} unresolved ${unresolvedAssignedComments().length === 1 ? 'comment' : 'comments'}`"
                         ></button>
@@ -125,7 +179,10 @@
                 </div>
 
                 {{-- 2x2 Key-Value Metadata Grid matching Page 5 --}}
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 py-3.5 border-y border-line-subtle text-13">
+                <div
+                    :class="taskModalTab === 'details' ? 'grid' : 'hidden lg:grid'"
+                    class="grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 py-3.5 border-y border-line-subtle text-13"
+                >
                     {{-- Assignee Picker --}}
                     <div class="flex items-center justify-between gap-3 relative">
                         <span class="text-ink-faint shrink-0">Assignee</span>
@@ -208,8 +265,11 @@
                     </template>
                 </div>
 
-                {{-- TIME TRACKING Card (Task-Level Only — Exact Page 5 Match) --}}
-                <div class="rounded-xl border border-line bg-surface-subtle/60 p-4 space-y-3">
+                {{-- TIME TRACKING Card (Task-Level Only — Mobile Time Tab + Desktop Left Column) --}}
+                <div
+                    :class="taskModalTab === 'time' ? 'block' : 'hidden lg:block'"
+                    class="rounded-xl border border-line bg-surface-subtle/60 p-4 space-y-3"
+                >
                     <div class="flex items-center justify-between">
                         <span class="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-faint">TIME TRACKING</span>
                         <span
@@ -254,25 +314,25 @@
                         class="pt-3 border-t border-line space-y-2.5"
                     >
                         <div class="grid grid-cols-12 gap-2">
-                            <div class="col-span-3 sm:col-span-2">
+                            <div class="col-span-6 sm:col-span-2">
                                 <label class="block text-[10px] font-medium text-ink-faint mb-1">Hours</label>
                                 <input type="number" min="0" max="240" x-model.number="manualTime.hours" placeholder="0"
-                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-brand-500">
+                                    class="w-full text-base sm:text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-brand-500">
                             </div>
-                            <div class="col-span-3 sm:col-span-2">
+                            <div class="col-span-6 sm:col-span-2">
                                 <label class="block text-[10px] font-medium text-ink-faint mb-1">Minutes</label>
                                 <input type="number" min="0" max="59" x-model.number="manualTime.minutes" placeholder="30"
-                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-brand-500">
+                                    class="w-full text-base sm:text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-brand-500">
                             </div>
-                            <div class="col-span-6 sm:col-span-3">
+                            <div class="col-span-12 sm:col-span-3">
                                 <label class="block text-[10px] font-medium text-ink-faint mb-1">Date</label>
                                 <input type="date" x-model="manualTime.date"
-                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2 py-1.5 tabular-nums outline-none focus:border-brand-500">
+                                    class="w-full text-base sm:text-xs bg-white border border-line-strong rounded-lg px-2 py-1.5 tabular-nums outline-none focus:border-brand-500">
                             </div>
                             <div class="col-span-12 sm:col-span-5">
                                 <label class="block text-[10px] font-medium text-ink-faint mb-1">Description</label>
                                 <input type="text" x-model="manualTime.description" placeholder="What did you work on?"
-                                    class="w-full text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 outline-none focus:border-brand-500">
+                                    class="w-full text-base sm:text-xs bg-white border border-line-strong rounded-lg px-2.5 py-1.5 outline-none focus:border-brand-500">
                             </div>
                         </div>
 
@@ -312,11 +372,11 @@
                                     <form @submit.prevent="saveEditTimeEntry(entry)" class="space-y-2">
                                         <div class="grid grid-cols-12 gap-2 items-center">
                                             <input type="number" min="0" max="240" x-model.number="editingTimeForm.hours" placeholder="Hrs"
-                                                class="col-span-2 text-xs bg-surface-subtle border border-brand-500 rounded-md px-2 py-1 tabular-nums outline-none">
+                                                class="col-span-3 sm:col-span-2 text-base sm:text-xs bg-surface-subtle border border-brand-500 rounded-md px-2 py-1 tabular-nums outline-none">
                                             <input type="number" min="0" max="59" x-model.number="editingTimeForm.minutes" placeholder="Min"
-                                                class="col-span-2 text-xs bg-surface-subtle border border-brand-500 rounded-md px-2 py-1 tabular-nums outline-none">
+                                                class="col-span-3 sm:col-span-2 text-base sm:text-xs bg-surface-subtle border border-brand-500 rounded-md px-2 py-1 tabular-nums outline-none">
                                             <input type="text" x-model="editingTimeForm.description" placeholder="Work note…"
-                                                class="col-span-8 text-xs bg-surface-subtle border border-brand-500 rounded-md px-2.5 py-1 outline-none">
+                                                class="col-span-6 sm:col-span-8 text-base sm:text-xs bg-surface-subtle border border-brand-500 rounded-md px-2.5 py-1 outline-none">
                                         </div>
                                         <div class="flex items-center justify-between gap-2">
                                             <label class="inline-flex items-center gap-1.5 text-2xs text-ink-secondary cursor-pointer">
@@ -359,7 +419,7 @@
                                             ></span>
 
                                             <template x-if="canModifyTimeEntry(entry) && confirmDeleteTimeEntryId !== entry.id">
-                                                <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                                                <div class="flex items-center gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition">
                                                     <button
                                                         type="button"
                                                         data-time-entry-edit-btn
@@ -398,20 +458,23 @@
                     </div>
                 </div>
 
-                {{-- Description --}}
-                <div class="space-y-1.5">
+                {{-- Description (Details mobile tab + Desktop) --}}
+                <div :class="taskModalTab === 'details' ? 'space-y-1.5' : 'hidden lg:block lg:space-y-1.5'">
                     <h4 class="text-13 font-semibold text-ink-primary">Description</h4>
                     <textarea
                         x-model="taskForm.description"
                         @blur="saveTaskModal()"
                         rows="3"
                         placeholder="Add context, requirements, or handoff notes…"
-                        class="w-full text-13.5 text-ink-secondary leading-relaxed bg-transparent border border-transparent hover:border-line focus:border-brand-500 focus:bg-white rounded-lg p-2 -mx-2 outline-none resize-none transition"
+                        class="w-full text-base sm:text-13.5 text-ink-secondary leading-relaxed bg-transparent border border-transparent hover:border-line focus:border-brand-500 focus:bg-white rounded-lg p-2 -mx-2 outline-none resize-none transition"
                     ></textarea>
                 </div>
 
-                {{-- Subtasks (Strictly 1-Level — Hidden if editing a subtask) --}}
-                <div x-show="selectedTask && !selectedTask.parent_id" class="space-y-2">
+                {{-- Subtasks (Strictly 1-Level — Mobile Subtasks Tab + Desktop) --}}
+                <div
+                    x-show="selectedTask && !selectedTask.parent_id"
+                    :class="taskModalTab === 'subtasks' ? 'space-y-2' : 'hidden lg:block lg:space-y-2'"
+                >
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2.5">
                             <h4 class="text-13 font-semibold text-ink-primary">Subtasks</h4>
@@ -454,7 +517,7 @@
                             type="text"
                             x-model="newSubtaskInput"
                             placeholder="New subtask title…"
-                            class="flex-1 text-13 bg-white border border-line-strong rounded-lg px-3 py-1.5 outline-none focus:border-brand-500"
+                            class="flex-1 text-base sm:text-13 bg-white border border-line-strong rounded-lg px-3 py-1.5 outline-none focus:border-brand-500"
                         >
                         <x-ui.button type="submit" variant="primary" size="sm">Add</x-ui.button>
                     </form>
@@ -464,7 +527,7 @@
                 <div
                     x-show="selectedTask && !selectedTask.parent_id && (showDependencyForm || (selectedTask?.dependencies || []).length > 0)"
                     x-cloak
-                    class="space-y-2"
+                    :class="taskModalTab === 'subtasks' ? 'space-y-2' : 'hidden lg:block lg:space-y-2'"
                 >
                     <div class="flex items-center justify-between">
                         <h4 class="text-13 font-semibold text-ink-primary">Dependencies</h4>
@@ -499,8 +562,8 @@
                     </form>
                 </div>
 
-                {{-- Attachments & Visual Proofing Cards (Page 5 bottom card) --}}
-                <div class="space-y-2.5">
+                {{-- Attachments & Visual Proofing Cards (Details mobile tab + Desktop) --}}
+                <div :class="taskModalTab === 'details' ? 'space-y-2.5' : 'hidden lg:block lg:space-y-2.5'">
                     <div class="flex items-center justify-between">
                         <h4 class="text-13 font-semibold text-ink-primary">Attachments &amp; proofing</h4>
                         <label class="cursor-pointer text-xs font-medium text-ink-muted hover:text-brand-600 transition">
@@ -547,8 +610,11 @@
                 </div>
             </div>
 
-            {{-- RIGHT PANEL: Assigned Comments & Task Activity Timeline --}}
-            <div class="lg:col-span-5 bg-surface-subtle/60 flex flex-col min-h-0 overflow-hidden">
+            {{-- RIGHT PANEL: Assigned Comments & Task Activity Timeline (Mobile Comments Tab + Desktop) --}}
+            <div
+                :class="taskModalTab === 'comments' ? 'flex' : 'hidden lg:flex'"
+                class="lg:col-span-5 bg-surface-subtle/60 flex-col min-h-0 overflow-hidden"
+            >
                 {{-- Header Tabs + Unresolved Filter Dropdown --}}
                 <div class="px-5 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0 border-b border-line-subtle">
                     <div class="inline-flex items-center gap-1 bg-surface-muted p-0.5 rounded-lg text-xs font-medium">
@@ -680,7 +746,7 @@
                             x-model="newComment.body"
                             rows="2"
                             placeholder="Write a comment…"
-                            class="w-full text-13 text-ink-primary placeholder:text-ink-faint outline-none resize-none bg-transparent"
+                            class="w-full text-base sm:text-13 text-ink-primary placeholder:text-ink-faint outline-none resize-none bg-transparent"
                         ></textarea>
 
                         <div class="flex flex-wrap items-center justify-between gap-2 pt-1">

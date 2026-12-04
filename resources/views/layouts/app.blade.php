@@ -15,12 +15,12 @@
             x-data="@yield('shell_x_data')"
             @keydown.window.meta.k.prevent="openQuickSearch()"
             @keydown.window.ctrl.k.prevent="openQuickSearch()"
-            @keydown.window.escape="if (deleteConfirmTarget) { deleteConfirmTarget = null; } else if (hierarchyMenuKey) { hierarchyMenuKey = null; } else if (proofingAttachment) { closeProofing(); } else if (showQuickSearch) { showQuickSearch = false; } else if (showShortcutsModal) { showShortcutsModal = false; } else if (selectedTask) { selectedTask = null; }"
-            class="h-screen flex overflow-hidden bg-surface"
+            @keydown.window.escape="if (deleteConfirmTarget) { deleteConfirmTarget = null; } else if (hierarchyMenuKey) { hierarchyMenuKey = null; } else if (proofingAttachment) { closeProofing(); } else if (showQuickSearch) { showQuickSearch = false; } else if (showShortcutsModal) { showShortcutsModal = false; } else if (selectedTask) { selectedTask = null; } else if (mobileSidebarOpen) { mobileSidebarOpen = false; }"
+            class="h-screen h-[100dvh] flex overflow-hidden bg-surface"
         >
             {{-- Global Toast Notification --}}
             <div x-show="toast" x-cloak x-transition
-                class="fixed bottom-5 right-5 z-[90] px-4 py-2.5 rounded-xl shadow-modal text-13 font-medium flex items-center gap-2"
+                class="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-5 sm:right-5 z-[90] px-4 py-2.5 rounded-xl shadow-modal text-13 font-medium flex items-center justify-center sm:justify-start gap-2"
                 :class="toast?.type === 'error' ? 'bg-priority-urgent text-white' : 'bg-ink-primary text-white'">
                 <span x-text="toast?.message"></span>
             </div>
@@ -41,9 +41,9 @@
             </div>
 
             {{-- Quick Search Palette (⌘ K) --}}
-            <div x-show="showQuickSearch" x-cloak class="fixed inset-0 z-[80] bg-ink-primary/35 backdrop-blur-sm flex items-start justify-center pt-20 p-4">
+            <div x-show="showQuickSearch" x-cloak class="fixed inset-0 z-[80] bg-ink-primary/35 backdrop-blur-sm flex items-start justify-center pt-12 sm:pt-20 p-3 sm:p-4">
                 <div @click.outside="showQuickSearch = false"
-                    class="bg-white border border-line-strong rounded-2xl shadow-modal w-full max-w-lg overflow-hidden">
+                    class="bg-white border border-line-strong rounded-2xl shadow-modal w-[95vw] sm:w-full max-w-lg overflow-hidden">
                     <div class="px-4 py-3 border-b border-line flex items-center gap-2.5">
                         <svg class="w-4 h-4 text-ink-faint shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z" />
@@ -53,7 +53,7 @@
                             type="text"
                             x-model="searchQuery"
                             placeholder="Search tasks in current list…"
-                            class="w-full text-13 text-ink-primary placeholder:text-ink-faint outline-none"
+                            class="w-full text-base sm:text-13 text-ink-primary placeholder:text-ink-faint outline-none"
                         >
                         <button type="button" @click="showQuickSearch = false" class="text-2xs px-1.5 py-0.5 rounded border border-line text-ink-faint">ESC</button>
                     </div>

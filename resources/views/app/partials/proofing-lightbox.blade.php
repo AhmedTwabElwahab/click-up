@@ -7,8 +7,8 @@
     class="fixed inset-0 z-[70] bg-proofing-canvas flex flex-col overflow-hidden"
 >
     {{-- Dark Top Header Bar --}}
-    <header class="h-14 bg-proofing-bar border-b border-proofing-border px-5 flex items-center justify-between gap-4 shrink-0">
-        <div class="flex items-center gap-3 min-w-0">
+    <header class="h-14 bg-proofing-bar border-b border-proofing-border px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
             <span class="px-2 py-1 rounded-md bg-proofing-control border border-proofing-border text-brand-200 text-[10px] font-bold tracking-wider uppercase shrink-0"
                 x-text="proofingAttachment?.is_pdf ? 'PDF' : 'IMG'"></span>
             <div class="min-w-0">
@@ -18,37 +18,39 @@
             </div>
         </div>
 
-        <div class="flex items-center gap-3 shrink-0">
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
             <span class="hidden sm:inline text-xs text-slate-400"
                 x-text="`Uploaded by ${proofingAttachment?.uploader?.name || 'Member'} · ${formatMonthDay(proofingAttachment?.created_at)}`"></span>
 
             <a
                 :href="proofingAttachment?.url"
                 :download="proofingAttachment?.file_name"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-proofing-control border border-proofing-border text-xs font-medium text-slate-200 hover:bg-slate-700/60 transition"
+                class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-proofing-control border border-proofing-border text-xs font-medium text-slate-200 hover:bg-slate-700/60 transition"
             >
                 <span>↓</span>
-                <span>Download</span>
+                <span class="hidden sm:inline">Download</span>
             </a>
 
             <button
                 type="button"
                 @click="closeProofing()"
-                class="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-proofing-control transition text-sm"
+                class="min-w-[36px] min-h-[36px] sm:w-8 sm:h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-proofing-control transition text-sm"
                 title="Close proofing lightbox"
             >✕</button>
         </div>
     </header>
 
-    {{-- Split Main Area: Left Dark Interactive Canvas + Right White Pinned Comments Drawer --}}
-    <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden">
-        {{-- Left Dark Stage --}}
-        <div class="lg:col-span-8 flex flex-col min-h-0 bg-proofing-canvas overflow-hidden">
-            {{-- Scrollable Centered Asset Surface --}}
-            <div class="flex-1 overflow-auto flex items-center justify-center p-8">
+    {{-- Stacked Mobile (60vh canvas / 40vh drawer) & Split Desktop (8/4 cols) Main Area --}}
+    <div class="flex-1 flex flex-col lg:grid lg:grid-cols-12 min-h-0 overflow-hidden">
+        {{-- Top / Left Dark Stage --}}
+        <div class="h-[60vh] lg:h-auto lg:col-span-8 flex flex-col min-h-0 bg-proofing-canvas overflow-hidden">
+            {{-- Pinch & Pan Safe Scrollable Asset Surface --}}
+            <div class="flex-1 overflow-auto touch-pan-x touch-pan-y flex items-center justify-center p-3 sm:p-6 lg:p-8">
                 <div
                     x-ref="proofingSurface"
                     @click="handleProofingClick($event)"
+                    @touchstart.passive="recordProofingTouchStart($event)"
+                    @touchend="handleProofingTouchEnd($event)"
                     class="relative inline-block select-none shadow-modal rounded-md overflow-hidden bg-white"
                     :class="proofingAddPinMode ? 'cursor-crosshair' : 'cursor-default'"
                 >
@@ -57,15 +59,15 @@
                             :src="proofingAttachment.url"
                             :alt="proofingAttachment.file_name"
                             class="block pointer-events-none max-w-none transition-all"
-                            :style="`width: ${Math.round(720 * (proofingZoom / 100))}px; height: auto;`"
+                            :style="`width: ${Math.round(proofingImageBaseWidth() * (proofingZoom / 100))}px; height: auto;`"
                         >
                     </template>
 
                     <div x-show="proofingAttachment?.is_pdf" class="relative">
-                        <div x-show="proofingLoadingPdf" class="p-20 text-13 text-ink-muted">
+                        <div x-show="proofingLoadingPdf" class="p-12 sm:p-20 text-13 text-ink-muted">
                             Rendering PDF page via PDF.js…
                         </div>
-                        <canvas x-ref="pdfCanvas" class="block"></canvas>
+                        <canvas x-ref="pdfCanvas" class="block max-w-none"></canvas>
                     </div>
 
                     {{-- Numbered Circular Proofing Pins --}}
@@ -73,7 +75,8 @@
                         <button
                             type="button"
                             @click.stop="highlightedCommentId = pin.id"
-                            class="proofing-pin absolute w-6 h-6 rounded-full border-2 border-white shadow-modal text-2xs font-bold text-white flex items-center justify-center tabular-nums"
+                            @touchend.stop.prevent="highlightedCommentId = pin.id"
+                            class="proofing-pin absolute w-7 h-7 lg:w-6 lg:h-6 rounded-full border-2 border-white shadow-modal text-2xs font-bold text-white flex items-center justify-center tabular-nums"
                             :class="pin.is_resolved
                                 ? 'bg-status-completeDot'
                                 : (highlightedCommentId === pin.id ? 'bg-brand-600 ring-4 ring-brand-500/40 scale-110' : 'bg-brand-600')"
@@ -86,15 +89,15 @@
                     <div
                         x-show="pendingPin"
                         x-cloak
-                        class="proofing-pin absolute w-6 h-6 rounded-full border-2 border-white bg-brand-600 ring-4 ring-brand-500/40 text-white text-xs font-bold flex items-center justify-center shadow-modal animate-pulse"
+                        class="proofing-pin absolute w-7 h-7 lg:w-6 lg:h-6 rounded-full border-2 border-white bg-brand-600 ring-4 ring-brand-500/40 text-white text-xs font-bold flex items-center justify-center shadow-modal animate-pulse"
                         :style="pendingPin ? `left: ${pendingPin.x}%; top: ${pendingPin.y}%;` : ''"
                     >+</div>
                 </div>
             </div>
 
             {{-- Dark Bottom Controls Bar matching Page 6 --}}
-            <div class="px-6 py-3.5 border-t border-proofing-border bg-proofing-bar/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                <div class="flex items-center gap-3">
+            <div class="px-3 sm:px-6 py-2.5 sm:py-3.5 border-t border-proofing-border bg-proofing-bar/90 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+                <div class="flex items-center gap-2 sm:gap-3">
                     <button
                         type="button"
                         @click="proofingAddPinMode = !proofingAddPinMode"
@@ -106,14 +109,14 @@
                         <span>⌖</span>
                         <span>Add pin</span>
                     </button>
-                    <span class="text-xs text-slate-400">Click anywhere to leave feedback</span>
+                    <span class="hidden sm:inline text-xs text-slate-400">Click anywhere to leave feedback</span>
                 </div>
 
-                <div class="flex items-center gap-2.5 tabular-nums">
+                <div class="flex items-center gap-2 sm:gap-2.5 tabular-nums">
                     {{-- PDF Page Stepper ‹ 1 / 3 › --}}
                     <div
                         x-show="proofingAttachment?.is_pdf"
-                        class="inline-flex items-center gap-2.5 bg-proofing-control border border-proofing-border rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                        class="inline-flex items-center gap-2 bg-proofing-control border border-proofing-border rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                     >
                         <button type="button" @click="changePdfPage(-1)" :disabled="proofingPage <= 1"
                             class="hover:text-white disabled:opacity-35 px-1">‹</button>
@@ -123,10 +126,10 @@
                     </div>
 
                     {{-- Zoom Control - 100% + --}}
-                    <div class="inline-flex items-center gap-2.5 bg-proofing-control border border-proofing-border rounded-lg px-2.5 py-1.5 text-xs text-slate-200">
+                    <div class="inline-flex items-center gap-2 bg-proofing-control border border-proofing-border rounded-lg px-2.5 py-1.5 text-xs text-slate-200">
                         <button type="button" @click="changeProofingZoom(-25)" :disabled="proofingZoom <= 50"
                             class="hover:text-white disabled:opacity-35 px-1">−</button>
-                        <span class="min-w-[38px] text-center" x-text="`${proofingZoom}%`"></span>
+                        <span class="min-w-[36px] text-center" x-text="`${proofingZoom}%`"></span>
                         <button type="button" @click="changeProofingZoom(25)" :disabled="proofingZoom >= 200"
                             class="hover:text-white disabled:opacity-35 px-1">+</button>
                     </div>
@@ -134,8 +137,8 @@
             </div>
         </div>
 
-        {{-- Right Crisp White Pinned Comments Sidebar (Exact Page 6 Match) --}}
-        <div class="lg:col-span-4 bg-white border-l border-line flex flex-col min-h-0 overflow-hidden">
+        {{-- Bottom (40vh Mobile) / Right (Desktop) Crisp White Pinned Comments Sidebar --}}
+        <div class="h-[40vh] lg:h-auto lg:col-span-4 bg-white border-t lg:border-t-0 lg:border-l border-line flex flex-col min-h-0 overflow-hidden">
             {{-- Header --}}
             <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-2 shrink-0">
                 <h4 class="text-[15px] font-semibold text-ink-primary">Pinned comments</h4>
@@ -261,8 +264,8 @@
                         x-ref="pinCommentInput"
                         x-model="pinComment.body"
                         rows="2"
-                        :placeholder="pendingPin ? 'Add feedback for this pin…' : 'Click the canvas to place a pin first…'"
-                        class="w-full text-13 text-ink-primary placeholder:text-ink-faint outline-none resize-none bg-transparent"
+                        :placeholder="pendingPin ? 'Add feedback for this pin…' : 'Tap or click the canvas to place a pin first…'"
+                        class="w-full text-base sm:text-13 text-ink-primary placeholder:text-ink-faint outline-none resize-none bg-transparent"
                     ></textarea>
 
                     <div class="flex items-center justify-between gap-2 pt-1">
