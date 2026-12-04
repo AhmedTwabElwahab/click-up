@@ -1,0 +1,199 @@
+# PROJECT_MAP.md — ClickUp Core Clone (Modular Monolith)
+
+> **آخر تحديث:** 2026-12-04  
+> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking (بدون تقارير مجمعة).
+
+---
+
+## 1. [TECH_STACK] — التبعيات والإصدارات المعتمدة
+* **Backend Core:** PHP `8.3+`, Laravel `11.x`
+* **Database:** MySQL `8.4 LTS` (Row-Level Multi-Tenancy via `workspace_id`)
+* **Real-Time Engine:** Laravel Reverb `1.x` + Laravel Echo `1.16+`
+* **Frontend Core:** Blade Templates, Alpine.js `3.14+`, Tailwind CSS `3.4+`
+* **UI Interactive Libraries:**
+  * `SortableJS 1.15+` (السحب والإفلات في Kanban و List View)
+  * `Frappe Gantt 0.6+` (المخطط الزمني والتبعيات Dependencies)
+  * `FullCalendar 6.1+` (التقويم وإعادة الجدولة بالسحب)
+  * `PDF.js 4.x` (عرض ملفات PDF في المتصفح لتثبيت دبابيس المراجعة Proofing Pins)
+* **Queue & Logging:** Laravel Database Queue + Monolog `BufferHandler` (Async Non-Blocking File Logging)
+
+---
+
+## 2. [ARCHITECTURE] — البنية المعمارية للملفات
+
+```text
+app/
+├── Domains/
+│   ├── Hierarchy/                  # النطاق 1: مساحات العمل والهيكلية
+│   │   ├── Models/                 # Workspace, Space, Folder, TaskList, Status, CustomField
+│   │   ├── Actions/                # CreateTaskListAction, ReorderHierarchyAction, AddWorkspaceMemberAction
+│   │   ├── Policies/               # WorkspaceMemberPolicy (Admin/Owner access + Owner protection)
+│   │   └── Controllers/            # SpaceController, FolderController, TaskListController, StatusController, CustomFieldController, WorkspaceMemberController
+│   ├── Tasks/                      # النطاق 2: المهام وطرق العرض الأربع
+│   │   ├── Models/                 # Task, CustomFieldValue, TaskDependency
+│   │   ├── Actions/                # CreateTaskAction, MoveTaskStatusAction, UpdateTaskDatesAction, ReorderTasksAction
+│   │   ├── Events/                 # TaskCreatedEvent, TaskUpdatedEvent, TaskMovedEvent (Broadcast via Reverb)
+│   │   └── Controllers/            # TaskController, ListViewDataController
+│   ├── Collaboration/              # النطاق 3: التعليقات المسندة والمراجعة البصرية
+│   │   ├── Models/                 # Attachment, TaskComment
+│   │   ├── Actions/                # StoreCommentAction, ResolveCommentAction, UploadAttachmentAction
+│   │   ├── Events/                 # CommentAddedEvent, CommentResolvedEvent
+│   │   └── Controllers/            # CommentController, AttachmentController
+│   └── TimeTracking/               # النطاق 4: تتبع الوقت على مستوى المهمة
+│       ├── Models/                 # TimeEntry
+│       ├── Actions/                # StartTimerAction, StopTimerAction, StoreManualTimeAction
+│       ├── Events/                 # TimerStateChangedEvent
+│       └── Controllers/            # TimeEntryController
+├── Http/
+│   ├── Controllers/                # AuthController, WorkspaceController, AppController
+│   └── Middleware/                 # EnsureWorkspaceAccess, SecurityHeaders
+├── Logging/
+│   └── BufferedFileLogger.php      # Monolog BufferHandler (Async Non-Blocking File Logging)
+└── Shared/
+    ├── Controllers/                # ActivityLogController (Workspace feed + Task activity JSON)
+    ├── Jobs/                       # RecordActivityJob (ShouldQueue — non-blocking async writes)
+    ├── Models/                     # ActivityLog (BelongsToWorkspace)
+    ├── Support/                    # SafeBroadcast, ActivityRecorder
+    └── Traits/                     # BelongsToWorkspace, LogsActivity
+
+resources/
+├── js/
+│   ├── app.js                      # Lean Alpine.js entry (~40 kB)
+│   ├── echo.js                     # Lazy-loaded Laravel Echo + Reverb client
+│   ├── support/                    # activityFormatter.js
+│   ├── components/                 # listWorkspaceComponent, workspaceMembersComponent, workspaceActivityComponent
+│   └── views/                      # Lazy-loaded calendarView, ganttView, proofingViewer
+└── views/
+    ├── components/ui/              # button, badge, status-icon, shell-sidebar, shell-topbar
+    ├── layouts/app.blade.php       # Main Design Shell (Collapsible Sidebar + Top Utility Bar + Quick Search ⌘K)
+    ├── auth/                       # login.blade.php, register.blade.php
+    ├── hierarchy/members/          # index.blade.php (Workspace User & Role Management)
+    ├── shared/activity/            # index.blade.php (Workspace Activity Log Timeline)
+    └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal, proofing-lightbox, hierarchy-modals)
+```
+
+---
+
+## 3. [DATABASE_SCHEMA] — هيكلية قاعدة البيانات الكاملة (MySQL 8.4)
+
+### أ- نطاق الهيكلية (Hierarchy & Custom Structure)
+1. **`workspaces`**: `id`, `name`, `slug` (unique), `owner_id` (FK -> users), `timestamps`.
+2. **`workspace_user`**: `id`, `workspace_id` (FK), `user_id` (FK), `role` (`admin` | `member` | `guest`), `timestamps`. *(Unique: `workspace_id, user_id`)*.
+3. **`spaces`**: `id`, `workspace_id` (FK), `name`, `color` (hex), `icon`, `order`, `timestamps`. *(Index: `workspace_id, order`)*.
+4. **`folders`**: `id`, `workspace_id` (FK), `space_id` (FK), `name`, `order`, `timestamps`. *(Index: `space_id, order`)*.
+5. **`task_lists`**: `id`, `workspace_id` (FK), `space_id` (FK), `folder_id` (FK nullable), `name`, `order`, `timestamps`. *(Index: `space_id, folder_id, order`)*.
+6. **`statuses`**: `id`, `workspace_id` (FK), `task_list_id` (FK), `name`, `color`, `type` (`open` | `in_progress` | `closed`), `order`, `timestamps`. *(مُعرّفة على مستوى List فقط)*.
+7. **`custom_fields`**: `id`, `workspace_id` (FK), `task_list_id` (FK), `name`, `type` (`text` | `number` | `dropdown` | `date` | `currency`), `options` (JSON nullable), `order`, `timestamps`. *(مُعرّفة على مستوى List فقط)*.
+
+### ب- نطاق المهام (Tasks & Dependencies)
+8. **`tasks`**:
+   * `id`, `workspace_id` (FK), `task_list_id` (FK)
+   * `parent_id` (FK -> tasks nullable) — **قاعدة صارمة: مستوى فرعي واحد فقط (لا يُسمح لمهمة فرعية بأن تكون أباً)**.
+   * `status_id` (FK -> statuses)
+   * `title`, `description` (longText nullable)
+   * `priority` (`urgent` | `high` | `normal` | `low` nullable)
+   * `start_date` (datetime nullable), `due_date` (datetime nullable)
+   * `order` (unsignedInteger), `created_by` (FK -> users), `timestamps`.
+9. **`task_assignees`**: `task_id` (FK), `user_id` (FK). *(Primary: `task_id, user_id`)*.
+10. **`custom_field_values`**: `id`, `workspace_id` (FK), `task_id` (FK), `custom_field_id` (FK), `value` (text nullable), `timestamps`. *(Unique: `task_id, custom_field_id`)*.
+11. **`task_dependencies`**: `id`, `workspace_id` (FK), `task_id` (FK), `depends_on_task_id` (FK), `type` (`blocking` | `waiting_on`), `timestamps`.
+
+### ج- نطاق التعاون والمراجعة (Collaboration & Proofing)
+12. **`attachments`**: `id`, `workspace_id` (FK), `task_id` (FK), `user_id` (FK), `file_path`, `file_name`, `mime_type`, `file_size`, `timestamps`.
+13. **`task_comments`**:
+    * `id`, `workspace_id` (FK), `task_id` (FK), `user_id` (FK)
+    * `assigned_to` (FK -> users nullable) — لتفعيل **Assigned Comments**.
+    * `is_resolved` (boolean default `false`), `resolved_by` (FK -> users nullable), `resolved_at` (timestamp nullable)
+    * `body` (text)
+    * `attachment_id` (FK -> attachments nullable) — لتفعيل **Proofing**.
+    * `pin_x` (decimal 5,2 nullable) — إحداثي أفقي كنسبة مئوية `0.00` إلى `100.00`.
+    * `pin_y` (decimal 5,2 nullable) — إحداثي رأسي كنسبة مئوية `0.00` إلى `100.00`.
+    * `page_number` (unsignedInteger nullable) — رقم الصفحة في حالة ملفات PDF.
+    * `timestamps`.
+
+### د- نطاق تتبع الوقت (Time Tracking)
+14. **`time_entries`**:
+    * `id`, `workspace_id` (FK), `task_id` (FK), `user_id` (FK)
+    * `started_at` (timestamp)
+    * `ended_at` (timestamp nullable) — إذا كان `NULL` فالمؤقت يعمل حالياً.
+    * `duration_seconds` (unsignedInteger default `0`)
+    * `description` (string nullable)
+    * `is_billable` (boolean default `false`)
+    * `timestamps`.
+
+### هـ- نطاق سجل النشاطات المشترك (Shared Audit Trail)
+15. **`activity_logs`**:
+    * `id`, `workspace_id` (FK), `user_id` (FK nullable nullOnDelete)
+    * `subject_type` (`Task` | `Space` | `Folder` | `TaskList` | `Comment` | `Attachment` | `TimeEntry` | `WorkspaceMember`), `subject_id` (unsignedBigInteger), `subject_title` (string snapshot)
+    * `event` (`created`, `status_changed`, `priority_changed`, `due_date_changed`, `assigned`, `unassigned`, `comment_added`, `proofing_pin_added`, `comment_resolved`, `comment_reopened`, `attachment_added`, `timer_started`, `timer_stopped`, `manual_time_logged`, `member_added`, `member_role_updated`, `member_removed`, `deleted`)
+    * `properties` (JSON nullable — `{"old": ..., "new": ...}`), `created_at` (timestamp). *(Indexes: `workspace_id, created_at`; `workspace_id, subject_type, subject_id`; `workspace_id, user_id, event`)*.
+
+---
+
+## 4. [SYSTEM_FLOW] — التدفق المنطقي وقواعد العمل (Business Rules)
+
+1. **Multi-Tenancy Isolation:**
+   * يمر كل طلب محمي عبر `EnsureWorkspaceAccess` للتحقق من عضوية المستخدم وتعيين `session('current_workspace_id')`.
+   * يقوم Trait `BelongsToWorkspace` بحقن `WHERE workspace_id = ?` تلقائياً في كل استعلام وملء `workspace_id` عند الإنشاء.
+2. **Single Source of Truth للـ Views الأربع:**
+   * مسار موحد `GET /lists/{list}/projection` يرجع كائن JSON يحتوي على: `statuses`، `custom_fields`، `tasks` (شاملة `subtasks`, `assignees`, `custom_field_values`, `dependencies`, `unresolved_comments_count`, `total_tracked_seconds`).
+   * مكون **Alpine.js** الرئيسي (`listWorkspaceComponent`) يدير الحالة محلياً ويبدّل العرض بين `list` | `board` | `calendar` | `gantt` بدون إعادة تحميل الصفحة.
+3. **قواعد Subtasks (1-Level Depth):**
+   * عند إنشاء مهمة فرعية، يتحقق الـ Request Validation من أن `parent_id` يعود لمهمة `parent_id === null` وفي نفس الـ `task_list_id`.
+4. **قواعد Proofing & Assigned Comments:**
+   * أي تعليق يحتوي على `assigned_to` يظهر في شريط "Unresolved Comments" أعلى المهمة حتى يتم استدعاء `PATCH /comments/{comment}/resolve`.
+   * عند النقر على صورة أو صفحة PDF في عارض المرفقات، يحسب Alpine.js النسبة المئوية لموضع النقر ويرسلها كـ `(pin_x, pin_y, page_number)` مع `attachment_id`.
+5. **قواعد Time Tracking:**
+   * **قاعدة المؤقت الوحيد (Single Active Timer):** عند استدعاء `POST /tasks/{task}/timer/start`، يقوم `StartTimerAction` داخل Transaction بالبحث عن أي سجل `time_entries` للمستخدم الحالي حيث `ended_at IS NULL`، ويغلقه فوراً بحساب `duration_seconds = now()->diffInSeconds(started_at)` قبل فتح المؤقت الجديد.
+   * عرض الوقت يتم داخل نافذة المهمة فقط (قائمة السجلات + المجموع الكلي للمهمة).
+6. **Real-Time Broadcasting (Laravel Reverb):**
+   * القناة الخاصة: `private-workspace.{workspaceId}.list.{listId}`.
+   * الأحداث المبثوثة (`ShouldBroadcastNow`): `TaskCreated`, `TaskUpdated`, `TaskMoved`, `CommentAdded`, `CommentResolved`, `TimerToggled`.
+
+---
+
+## 5. [API_ENDPOINTS] — خريطة المسارات الأساسية (AJAX / JSON)
+
+| Method | Endpoint | الوظيفة |
+| :--- | :--- | :--- |
+| `GET` | `/lists/{list}/projection` | جلب بيانات القائمة الكاملة (Tasks, Subtasks, Statuses, Fields) للـ 4 Views |
+| `POST` | `/lists/{list}/tasks` | إنشاء مهمة رئيسية أو فرعية (`parent_id`) |
+| `PATCH` | `/tasks/{task}` | تعديل خصائص المهمة (العنوان، الوصف، الأولوية، التواريخ، الحقول المخصصة) |
+| `PATCH` | `/tasks/{task}/move` | تغيير الحالة (`status_id`) والترتيب (`order`) عند السحب في Kanban/List |
+| `POST` | `/tasks/{task}/dependencies` | ربط مهمة بأخرى (`blocking` / `waiting_on`) لعرض Gantt |
+| `POST` | `/tasks/{task}/attachments` | رفع مرفق (صورة / PDF / ملف) |
+| `POST` | `/tasks/{task}/comments` | إضافة تعليق عادي أو مُسند (`assigned_to`) أو دبوس مراجعة (`pin_x, pin_y`) |
+| `PATCH` | `/comments/{comment}/resolve` | إغلاق أو إعادة فتح تعليق مُسند |
+| `POST` | `/tasks/{task}/timer/start` | بدء مؤقت حي وإيقاف أي مؤقت نشط آخر للمستخدم |
+| `POST` | `/tasks/{task}/timer/stop` | إيقاف المؤقت النشط وحساب المدة |
+| `POST` | `/tasks/{task}/time-entries` | إضافة سجل وقت يدوي للمهمة |
+| `GET` | `/workspace/members` | عرض واجهة إدارة أعضاء وأدوار مساحة العمل (Admin / Owner فقط) |
+| `POST` | `/workspace/members` | إضافة عضو ذكية بالبريد الإلكتروني (ربط موجود أو إنشاء مستخدم جديد وإرسال دعوة) |
+| `PATCH` | `/workspace/members/{user}/role` | تحديث دور العضو (`admin` / `member` / `guest`) مع حماية `owner_id` |
+| `DELETE` | `/workspace/members/{user}` | إزالة العضو من مساحة العمل وإلغاء إسناده من المهام المفتوحة فيها |
+| `GET` | `/workspace/activity` | عرض سجل نشاطات مساحة العمل المقسم بصفحات مع الفلترة (Admin / Member) |
+| `GET` | `/tasks/{task}/activity` | جلب الخط الزمني لنشاطات مهمة محددة داخل نافذة تفاصيل المهمة |
+
+---
+
+## 6. [ORPHANS & PENDING] — سجل التتبع وحالة التنفيذ
+
+*(فارغ — تم إتمام جميع مراحل التصميم من `design.pdf` (Steps 1–3) والتحقق الكامل دون أي عناصر يتيمة أو معلقة)*
+
+---
+
+## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
+
+- [x] **Activity Log (Non-Blocking Audit Trail — `Shared` Layer):** جدول `activity_logs` (`2026_01_01_000007`) + `ActivityLog` + `RecordActivityJob` (`ShouldQueue` غير حاجز بـ scalar snapshots) + `ActivityRecorder` + `LogsActivity` Trait المربوط بنطاقات Hierarchy/Tasks/Collaboration/TimeTracking + `ActivityLogController` (`GET /workspace/activity`, `GET /tasks/{task}/activity`) + واجهة `resources/views/shared/activity/index.blade.php` ومكون `workspaceActivity` + تبويب `Activity` داخل Task Detail Modal + رابط `Activity` في الـ Sidebar + التحقق بـ TDD (28/28 اختبار ناجح — 348 assertion + `npm run build`).
+- [x] **Performance & Production Hardening (Lazy-Loading + Security + Ops):** تقسيم حزم Vite عبر `manualChunks` والتحميل الكسول الديناميكي لـ `PDF.js` و`FullCalendar` و`Frappe Gantt` و`SortableJS` و`Echo/Pusher` (خفض حزمة البداية من `888.6 kB` إلى `35.4 kB` + `55.6 kB` Alpine بدون تحذيرات) + دمج استعلامات تجميع التعليقات وإضافة Covering Indexes (`2026_01_01_000006`) + Middleware الترويسات الأمنية (`SecurityHeaders`) + `RateLimiter` (`auth-attempts`, `workspace-mutations`, `uploads`) + مراقبة Slow Queries (>500ms) + ملفات التشغيل الإنتاجي (`deploy/supervisor-clickup.conf`, `deploy/production-checklist.md`) + التحقق بـ TDD (25/25 اختبار ناجح — 305 assertion).
+- [x] **Workspace User & Role Management (`Hierarchy` Domain):** سياسة `WorkspaceMemberPolicy` (تقييد الوصول لـ Admin/Owner وحماية `owner_id`) + `AddWorkspaceMemberAction` (إضافة ذكية مع منع التكرار وإشعار تعيين كلمة المرور للمستخدمين الجدد) + `WorkspaceMemberController` (4 endpoints مع إلغاء إسناد المهام المفتوحة عند الإزالة وLogging منظم) + واجهة `resources/views/hierarchy/members/index.blade.php` ومكون `workspaceMembers` + ربط "Members & Roles" في الـ Sidebar للـ Admins/Owners فقط + التحقق بـ TDD (21/21 اختبار ناجح — 285 assertion + `npm run build`).
+- [x] **UI Redesign (`design.pdf`) — Step 1:** استخراج Design Tokens بالكامل في `tailwind.config.js` + `resources/css/app.css` + بناء مكونات `<x-ui.*>` + الهيكل الرئيسي `layouts/app.blade.php` (الـ Collapsible Sidebar + Top Header مع Breadcrumbs ومؤشر المؤقت الحي + Quick Search `⌘K`) + إزالة `sidebar.blade.php` اليتيم + التحقق بـ TDD (15/15 اختبار ناجح + `npm run build`).
+- [x] **UI Redesign (`design.pdf`) — Step 2:** ترقية مدير الحالة في `listWorkspaceComponent.js` + إضافة `comments_count` و`workspace_unresolved_comments_count` إلى `ListViewDataController` + بناء واجهتي **List View** (`views/list.blade.php`) و**Kanban Board View** (`views/board.blade.php`) وشريط التبويبات والفلاتر (`views.blade.php`) ومكون `<x-ui.status-icon>` + التحقق بـ TDD (16/16 اختبار ناجح — 217 assertion + `npm run build`).
+- [x] **UI Redesign (`design.pdf`) — Step 3:** بناء حاويات **Calendar** (`views/calendar.blade.php` + `calendarView.js` بأشرطة Pastel والوسيلة الإيضاحية ودائرة اليوم البنفسجية) و**Gantt** (`views/gantt.blade.php` + `ganttView.js` بعمود المهام الجانبي وأشرطة الحالة وأسهم التبعيات القابلة للتبديل)، و**Task Detail Modal** المطابق للصفحة 5 (`task-modal.blade.php`: بطاقة `TIME TRACKING` الحية + `Manual time` + عمود `Assigned comments` بفلتر `Unresolved` وروابط الدبابيس)، و**Visual Proofing Lightbox** الداكن المطابق للصفحة 6 (`proofing-lightbox.blade.php`: عارض `PDF.js` مع التنقل بين الصفحات والتكبير `- 100% +` وزر `Add pin` + عمود `Pinned comments` الأبيض) + التحقق بـ TDD (17/17 اختبار ناجح — 239 assertion + `npm run build`).
+
+- [x] **Milestone 0:** حسم النطاق وتثبيت المعمارية (`PROJECT_MAP.md`) وتهيئة Laravel 11.57 + Reverb 1.13 + Monolog `BufferHandler` + حزم الواجهة (Tailwind 3.4, Alpine.js 3.14, SortableJS 1.15, Frappe Gantt 0.6, FullCalendar 6.1, PDF.js 4.8, Laravel Echo 1.16).
+- [x] **Milestone 1:** Migrations & Models لنطاق الهيكلية (`workspaces`, `workspace_user`, `spaces`, `folders`, `task_lists`, `statuses`, `custom_fields`) + `BelongsToWorkspace` + `EnsureWorkspaceAccess` + `CreateTaskListAction` + `ReorderHierarchyAction` + Controllers + اختبارات العزل.
+- [x] **Milestone 2:** Migrations & Models للمهام (`tasks`, `task_assignees`, `custom_field_values`, `task_dependencies`) + قاعدة 1-Level Subtasks + Actions + `ListViewDataController` (`GET /lists/{list}/projection`) + بث Reverb (`TaskCreated`, `TaskUpdated`, `TaskMoved`) + واجهة Alpine.js لطرق العرض الأربع (List, Kanban, Calendar, Gantt).
+- [x] **Milestone 3:** Migrations & Models للتعاون (`attachments`, `task_comments`) + Actions + بث Reverb (`CommentAdded`, `CommentResolved`) + شريط Unresolved Assigned Comments + عارض Proofing التفاعلي للصور و PDF (PDF.js + دبابيس الإحداثيات النسبية `pin_x, pin_y, page_number`).
+- [x] **Milestone 4:** Migration & Model لتتبع الوقت (`time_entries`) + قاعدة Single Active Timer (`StartTimerAction` / `StopTimerAction` / `StoreManualTimeAction`) + بث Reverb (`TimerToggled`) + مكون المؤقت الحي وسجل الوقت اليدوي داخل نافذة المهمة.
+- [x] **Verification:** 14 اختباراً تلقائياً ناجحاً (186 assertion) + بناء Vite الإنتاجي (`npm run build`) + ترحيل وزرع قاعدة البيانات (`migrate:fresh --seed`) + فحص خادم HTTP حي (`/up`, `/login`) + مراجعة خلو الكود من `TODO`/`FIXME` والأكواد اليتيمة.

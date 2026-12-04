@@ -1,0 +1,182 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+[x-cloak] {
+    display: none !important;
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Subtle sidebar scrollbar matching design.pdf calm chrome */
+.shell-scroll::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+
+.shell-scroll::-webkit-scrollbar-thumb {
+    background: #e2e5ec;
+    border-radius: 9999px;
+}
+
+.shell-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+/* FullCalendar — design.pdf Page 3 exact styling */
+.fc {
+    font-family: inherit;
+    --fc-border-color: #eceef2;
+    --fc-today-bg-color: transparent;
+    --fc-event-border-color: transparent;
+}
+
+.fc .fc-col-header-cell {
+    background: #f8f9fb;
+    padding: 8px 0;
+}
+
+.fc .fc-col-header-cell-cushion {
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #8b92a5;
+}
+
+.fc .fc-daygrid-day-top {
+    flex-direction: row;
+    padding: 6px 8px 4px;
+}
+
+.fc .fc-daygrid-day-number {
+    font-size: 12px;
+    font-weight: 500;
+    color: #374151;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+}
+
+.fc .fc-day-today .fc-daygrid-day-number {
+    background-color: #5b5ce6;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.fc .fc-day-other .fc-daygrid-day-number {
+    color: #9ca3af;
+}
+
+.fc .fc-daygrid-event {
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    margin: 2px 4px !important;
+    box-shadow: none;
+}
+
+.fc .fc-daygrid-day-frame {
+    min-height: 112px;
+}
+
+/* Frappe Gantt — design.pdf Page 4 pastel status bars & indigo dependency arrows */
+.gantt-container {
+    border: 0 !important;
+    background: #ffffff;
+}
+
+.gantt .grid-header {
+    fill: #f8f9fb;
+    stroke: #eceef2;
+}
+
+.gantt .grid-row {
+    fill: #ffffff;
+}
+
+.gantt .grid-row:nth-child(even) {
+    fill: #ffffff;
+}
+
+.gantt .row-line {
+    stroke: #f1f2f6;
+}
+
+.gantt .tick {
+    stroke: #eceef2;
+}
+
+.gantt .today-highlight {
+    fill: rgba(91, 92, 230, 0.08);
+}
+
+.gantt .arrow {
+    stroke: #5b5ce6;
+    stroke-width: 1.4;
+}
+
+.gantt .bar-label {
+    fill: #374151;
+    font-weight: 500;
+    font-size: 11px;
+}
+
+.gantt .gantt-status-closed .bar,
+.gantt .gantt-status-closed .bar-progress {
+    fill: #a7f3d0;
+}
+
+.gantt .gantt-status-closed .bar-label {
+    fill: #065f46;
+}
+
+.gantt .gantt-status-in_progress .bar {
+    fill: #c7d2fe;
+}
+
+.gantt .gantt-status-in_progress .bar-progress {
+    fill: #b4c2fc;
+}
+
+.gantt .gantt-status-in_progress .bar-label {
+    fill: #3730a3;
+}
+
+.gantt .gantt-status-open .bar,
+.gantt .gantt-status-open .bar-progress {
+    fill: #e2e5ec;
+}
+
+.gantt .gantt-status-open .bar-label {
+    fill: #374151;
+}
+
+/* SortableJS drag visuals */
+.sortable-ghost {
+    opacity: 0.45;
+    background: #eef0ff !important;
+    border: 1px dashed #5b5ce6 !important;
+}
+
+.sortable-chosen {
+    box-shadow: 0 10px 25px -5px rgba(91, 92, 230, 0.22);
+}
+
+/* Proofing Pin animation */
+.proofing-pin {
+    transform: translate(-50%, -50%);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.proofing-pin:hover {
+    transform: translate(-50%, -50%) scale(1.15);
+    z-index: 30;
+}

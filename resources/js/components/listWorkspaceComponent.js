@@ -1,0 +1,1611 @@
+import {
+    activityActionPhrase,
+    activityRelativeTime,
+    activityStatusPillClass,
+} from '../support/activityFormatter';
+
+let sortableModulePromise = null;
+let calendarModulePromise = null;
+let ganttModulePromise = null;
+let proofingModulePromise = null;
+let echoModulePromise = null;
+
+function loadSortable() {
+    sortableModulePromise ??= import('sortablejs').then((m) => m.default);
+    return sortableModulePromise;
+}
+
+function loadCalendarModule() {
+    calendarModulePromise ??= import('../views/calendarView');
+    return calendarModulePromise;
+}
+
+function loadGanttModule() {
+    ganttModulePromise ??= import('../views/ganttView');
+    return ganttModulePromise;
+}
+
+function loadProofingModule() {
+    proofingModulePromise ??= import('../views/proofingViewer');
+    return proofingModulePromise;
+}
+
+function loadEchoClient() {
+    if (window.Echo) return Promise.resolve(window.Echo);
+    if (!import.meta.env.VITE_REVERB_APP_KEY) return Promise.resolve(null);
+    echoModulePromise ??= import('../echo').then((m) => {
+        window.Echo = m.createEchoClient();
+        return window.Echo;
+    });
+    return echoModulePromise;
+}
+
+function computeRelativePin(event, surfaceEl) {
+    const rect = surfaceEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 50, y: 50 };
+    const rawX = ((event.clientX - rect.left) / rect.width) * 100;
+    const rawY = ((event.clientY - rect.top) / rect.height) * 100;
+    return {
+        x: Number(Math.min(100, Math.max(0, rawX)).toFixed(2)),
+        y: Number(Math.min(100, Math.max(0, rawY)).toFixed(2)),
+    };
+}
+
+export default function listWorkspaceComponent(config) {
+    let calendarInstance = null;
+    let ganttInstance = null;
+    let sortableInstances = [];
+    let echoChannelName = null;
+    let workspaceEchoChannelName = null;
+    let reloadDebounceTimer = null;
+    let timerTickInterval = null;
+    let activePdfDoc = null;
+
+    return {
+        // Bootstrap & Shell state
+        user: config.user,
+        currentWorkspace: config.currentWorkspace,
+        workspaces: config.workspaces || [],
+        spaces: config.initialSpaces || [],
+        activeListId: config.initialListId || null,
+        totalUnresolvedCommentsCount: Number(config.unresolvedCommentsTotal || 0),
+        sidebarOpen: true,
+        expandedSpaces: {},
+        expandedFolders: {},
+        quickFilter: 'all',
+        searchQuery: '',
+        showQuickSearch: false,
+        showShortcutsModal: false,
+        activeView: 'list',
+        calendarTitle: '',
+        calendarMode: 'dayGridMonth',
+        ganttMode: 'Week',
+        showGanttDependencies: true,
+        loading: false,
+        toast: null,
+
+        // View Filters & Grouping (Step 2)
+        priorityFilter: '',
+        assigneeFilter: '',
+        groupBy: 'status',
+        collapsedGroups: {},
+        inlineAddStatusId: null,
+        showFilterMenu: false,
+        showAssigneeMenu: false,
+        showGroupMenu: false,
+
+        // Projection state (Single Source of Truth)
+        activeList: null,
+        statuses: [],
+        customFields: [],
+        members: [],
+        tasks: [],
+        activeTimer: null,
+        nowTimestamp: Date.now(),
+
+        // UI Modals & Forms
+        expandedTasks: {},
+        quickTaskTitle: {},
+        quickSubtaskTitle: {},
+        showSubtaskComposer: {},
+        showNewSpaceModal: false,
+        newSpace: { name: '', color: '#5B5CE6' },
+        showNewFolderModal: false,
+        newFolder: { space_id: null, name: '' },
+        showNewListModal: false,
+        newList: { space_id: null, folder_id: null, name: '' },
+        showNewWorkspaceModal: false,
+        newWorkspaceName: '',
+        showListSettingsModal: false,
+        newStatus: { name: '', color: '#5B5CE6', type: 'in_progress' },
+        newField: { name: '', type: 'text', optionsText: '' },
+
+        // Hierarchy Inline Rename & Delete Confirmation state
+        hierarchyMenuKey: null,
+        renamingItem: null,
+        deleteConfirmTarget: null,
+        deletingHierarchy: false,
+
+        // Comment Inline Editing state
+        editingCommentId: null,
+        editingCommentBody: '',
+        savingCommentEdit: false,
+
+        // Task Detail Modal state (Step 3 — Page 5)
+        selectedTask: null,
+        taskModalTab: 'details',
+        taskRightTab: 'comments',
+        taskActivities: [],
+        loadingTaskActivity: false,
+        taskForm: {},
+        commentFilter: 'unresolved',
+        showManualTimeForm: false,
+        showTimeEntriesList: false,
+        showSubtaskInlineAdd: false,
+        showDependencyForm: false,
+        showTaskAssigneeMenu: false,
+        showTaskOverflowMenu: false,
+        newSubtaskInput: '',
+        newDep: { depends_on_task_id: '', type: 'waiting_on' },
+        newComment: { body: '', assigned_to: '' },
+        manualTime: { hours: 0, minutes: 30, description: '', is_billable: false },
+        uploadingAttachment: false,
+
+        // Proofing Viewer state (Step 3 — Page 6)
+        proofingAttachment: null,
+        proofingPage: 1,
+        proofingTotalPages: 1,
+        proofingZoom: 100,
+        proofingFilter: 'unresolved',
+        proofingAddPinMode: true,
+        proofingLoadingPdf: false,
+        pendingPin: null,
+        pinComment: { body: '', assigned_to: '' },
+        highlightedCommentId: null,
+
+        async init() {
+            this.initSidebarExpansion();
+
+            this.$watch('searchQuery', () => this.remountActiveViewNextTick());
+            this.$watch('quickFilter', () => this.remountActiveViewNextTick());
+            this.$watch('priorityFilter', () => this.remountActiveViewNextTick());
+            this.$watch('assigneeFilter', () => this.remountActiveViewNextTick());
+            this.$watch('groupBy', () => this.remountActiveViewNextTick());
+
+            timerTickInterval = setInterval(() => {
+                this.nowTimestamp = Date.now();
+            }, 1000);
+
+            if (this.activeListId) {
+                await this.selectList(this.activeListId);
+            }
+
+            this.subscribeToWorkspaceChannel();
+
+            const params = new URLSearchParams(window.location.search);
+            const linkedTaskId = Number(params.get('task'));
+            if (linkedTaskId) {
+                await this.openTaskModal(linkedTaskId).catch(() => {});
+            }
+        },
+
+        remountActiveViewNextTick() {
+            this.$nextTick(() => this.mountActiveView());
+        },
+
+        initSidebarExpansion() {
+            if (!this.spaces.length) return;
+            for (const space of this.spaces) {
+                const hasActiveDirect = (space.folderless_lists || []).some((l) => Number(l.id) === Number(this.activeListId));
+                let hasActiveInFolder = false;
+                for (const folder of (space.folders || [])) {
+                    const match = (folder.task_lists || []).some((l) => Number(l.id) === Number(this.activeListId));
+                    if (match) {
+                        this.expandedFolders[folder.id] = true;
+                        hasActiveInFolder = true;
+                    }
+                }
+                if (hasActiveDirect || hasActiveInFolder || space.id === this.spaces[0].id) {
+                    this.expandedSpaces[space.id] = true;
+                }
+            }
+        },
+
+        toggleSidebar() {
+            this.sidebarOpen = !this.sidebarOpen;
+        },
+
+        toggleSpace(spaceId) {
+            this.expandedSpaces[spaceId] = !this.expandedSpaces[spaceId];
+        },
+
+        toggleFolder(folderId) {
+            this.expandedFolders[folderId] = !this.expandedFolders[folderId];
+        },
+
+        toggleGroupCollapse(groupKey) {
+            this.collapsedGroups[groupKey] = !this.collapsedGroups[groupKey];
+        },
+
+        breadcrumbParts() {
+            if (!this.activeListId) return [];
+            for (const space of this.spaces) {
+                const direct = (space.folderless_lists || []).find((l) => Number(l.id) === Number(this.activeListId));
+                if (direct) return [space.name, direct.name];
+
+                for (const folder of (space.folders || [])) {
+                    const nested = (folder.task_lists || []).find((l) => Number(l.id) === Number(this.activeListId));
+                    if (nested) return [space.name, folder.name, nested.name];
+                }
+            }
+            return this.activeList ? [this.activeList.name] : [];
+        },
+
+        openQuickSearch() {
+            this.showQuickSearch = true;
+            this.$nextTick(() => this.$refs.quickSearchInput?.focus());
+        },
+
+        quickSearchResults() {
+            const q = this.searchQuery.trim().toLowerCase();
+            if (!q) return this.tasks.slice(0, 8);
+            return this.tasks.filter((t) => (t.title || '').toLowerCase().includes(q)).slice(0, 12);
+        },
+
+        destroy() {
+            if (timerTickInterval) clearInterval(timerTickInterval);
+            this.cleanupViews();
+            this.leaveEchoChannel();
+            if (workspaceEchoChannelName && window.Echo) {
+                try { window.Echo.leave(workspaceEchoChannelName); } catch {}
+                workspaceEchoChannelName = null;
+            }
+        },
+
+        // Helpers
+        csrfToken() {
+            return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        },
+
+        notify(message, type = 'success') {
+            this.toast = { message, type };
+            setTimeout(() => {
+                if (this.toast?.message === message) this.toast = null;
+            }, 3500);
+        },
+
+        async api(url, options = {}) {
+            const isFormData = options.body instanceof FormData;
+            const headers = {
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': this.csrfToken(),
+                ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+                ...(options.headers || {}),
+            };
+
+            const res = await fetch(url, {
+                credentials: 'same-origin',
+                ...options,
+                headers,
+            });
+
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                const firstErr = payload.errors ? Object.values(payload.errors)[0]?.[0] : null;
+                const msg = firstErr || payload.message || `Request failed (${res.status})`;
+                this.notify(msg, 'error');
+                throw new Error(msg);
+            }
+
+            return payload;
+        },
+
+        statusMap() {
+            const map = {};
+            for (const s of this.statuses) map[s.id] = s;
+            return map;
+        },
+
+        hasActiveFilters() {
+            return Boolean(this.searchQuery.trim() || this.priorityFilter || this.assigneeFilter || this.quickFilter !== 'all');
+        },
+
+        clearFilters() {
+            this.searchQuery = '';
+            this.priorityFilter = '';
+            this.assigneeFilter = '';
+            this.quickFilter = 'all';
+        },
+
+        filteredTasks() {
+            const query = this.searchQuery.trim().toLowerCase();
+            return this.tasks.filter((task) => {
+                if (query) {
+                    const titleMatch = (task.title || '').toLowerCase().includes(query);
+                    const subMatch = (task.subtasks || []).some((s) => (s.title || '').toLowerCase().includes(query));
+                    if (!titleMatch && !subMatch) return false;
+                }
+
+                if (this.quickFilter === 'my_tasks') {
+                    const assignedToMe = (task.assignees || []).some((u) => Number(u.id) === Number(this.user.id));
+                    if (!assignedToMe) return false;
+                }
+
+                if (this.quickFilter === 'assigned_comments') {
+                    if ((task.unresolved_comments_count || 0) <= 0) return false;
+                }
+
+                if (this.priorityFilter && (task.priority || '') !== this.priorityFilter) {
+                    return false;
+                }
+
+                if (this.assigneeFilter) {
+                    const hasAssignee = (task.assignees || []).some((u) => Number(u.id) === Number(this.assigneeFilter));
+                    if (!hasAssignee) return false;
+                }
+
+                return true;
+            });
+        },
+
+        tasksByStatus(statusId) {
+            return this.filteredTasks()
+                .filter((t) => Number(t.status_id) === Number(statusId))
+                .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        },
+
+        listGroups() {
+            if (this.groupBy === 'priority') {
+                const defs = [
+                    { key: 'urgent', label: 'Urgent', type: 'urgent', statusId: null, pillClass: 'bg-rose-50 text-priority-urgent', dotColor: '#DC2626' },
+                    { key: 'high', label: 'High', type: 'high', statusId: null, pillClass: 'bg-amber-50 text-priority-high', dotColor: '#C2610C' },
+                    { key: 'normal', label: 'Normal', type: 'normal', statusId: null, pillClass: 'bg-surface-muted text-priority-normal', dotColor: '#64748B' },
+                    { key: 'low', label: 'Low', type: 'low', statusId: null, pillClass: 'bg-surface-muted text-priority-low', dotColor: '#94A3B8' },
+                    { key: 'none', label: 'No priority', type: 'none', statusId: null, pillClass: 'bg-surface-muted text-ink-faint', dotColor: '#CBD5E1' },
+                ];
+                return defs.map((d) => ({
+                    ...d,
+                    tasks: this.filteredTasks()
+                        .filter((t) => (t.priority || 'none') === d.key)
+                        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+                }));
+            }
+
+            return this.statuses.map((st) => ({
+                key: `status-${st.id}`,
+                label: st.name,
+                type: st.type,
+                statusId: st.id,
+                pillClass: this.statusPillClass(st.type),
+                dotColor: this.statusDotColor(st),
+                tasks: this.tasksByStatus(st.id),
+            }));
+        },
+
+        statusPillClass(type) {
+            return {
+                open: 'bg-status-todoBg text-status-todoText',
+                in_progress: 'bg-status-progressBg text-status-progressText',
+                closed: 'bg-status-completeBg text-status-completeText',
+            }[type] || 'bg-status-todoBg text-status-todoText';
+        },
+
+        statusDotColor(status) {
+            if (!status) return '#8B92A5';
+            if (status.type === 'in_progress') return '#5B5CE6';
+            if (status.type === 'closed') return '#10B981';
+            if (status.type === 'open') return '#8B92A5';
+            return status.color || '#8B92A5';
+        },
+
+        priorityTextClass(priority) {
+            return {
+                urgent: 'text-priority-urgent font-medium',
+                high: 'text-priority-high font-medium',
+                normal: 'text-priority-normal',
+                low: 'text-priority-low',
+            }[priority] || 'text-ink-faint';
+        },
+
+        priorityLabel(priority) {
+            if (!priority) return '—';
+            return priority.charAt(0).toUpperCase() + priority.slice(1);
+        },
+
+        priorityBadgeClass(priority) {
+            return {
+                urgent: 'bg-rose-50 text-priority-urgent border-rose-200',
+                high: 'bg-amber-50 text-priority-high border-amber-200',
+                normal: 'bg-surface-muted text-priority-normal border-line',
+                low: 'bg-surface-subtle text-priority-low border-line',
+            }[priority] || 'bg-surface-subtle text-ink-faint border-line';
+        },
+
+        customTagClass(value) {
+            const v = String(value || '').toLowerCase();
+            if (v.includes('design') || v.includes('brand') || v.includes('ui')) {
+                return 'bg-tag-designBg text-tag-designText';
+            }
+            if (v.includes('content') || v.includes('copy') || v.includes('marketing')) {
+                return 'bg-tag-contentBg text-tag-contentText';
+            }
+            return 'bg-tag-engBg text-tag-engText';
+        },
+
+        getFieldValue(task, fieldId) {
+            const match = (task.custom_field_values || []).find((v) => Number(v.custom_field_id) === Number(fieldId));
+            return match ? (match.value ?? '') : '';
+        },
+
+        primaryDropdownTag(task) {
+            const dropdownField = this.customFields.find((f) => f.type === 'dropdown');
+            if (!dropdownField) return null;
+            const val = this.getFieldValue(task, dropdownField.id);
+            return val || null;
+        },
+
+        primaryAssigneeName(task) {
+            const assignees = task.assignees || [];
+            if (assignees.length === 0) return 'Unassigned';
+            if (assignees.length === 1) return assignees[0].name;
+            return `${assignees[0].name} +${assignees.length - 1}`;
+        },
+
+        subtaskStats(task) {
+            const subs = task.subtasks || [];
+            const total = subs.length;
+            if (total === 0) return { total: 0, completed: 0, percent: 0 };
+            const sMap = this.statusMap();
+            const completed = subs.filter((s) => sMap[s.status_id]?.type === 'closed').length;
+            return {
+                total,
+                completed,
+                percent: Math.round((completed / total) * 100),
+            };
+        },
+
+        formatDuration(totalSeconds) {
+            const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+            const h = Math.floor(sec / 3600);
+            const m = Math.floor((sec % 3600) / 60);
+            const s = sec % 60;
+            return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+        },
+
+        activeTimerElapsedSeconds() {
+            if (!this.activeTimer?.started_at) return 0;
+            const started = new Date(this.activeTimer.started_at).getTime();
+            return Math.max(0, Math.floor((this.nowTimestamp - started) / 1000));
+        },
+
+        isTimerRunningForTask(taskId) {
+            return Number(this.activeTimer?.task_id) === Number(taskId);
+        },
+
+        taskTotalTrackedDisplay(task) {
+            if (!task) return '00:00:00';
+            const base = (task.time_entries || []).reduce((acc, e) => acc + (Number(e.duration_seconds) || 0), 0);
+            const live = this.isTimerRunningForTask(task.id) ? this.activeTimerElapsedSeconds() : 0;
+            return this.formatDuration(base + live);
+        },
+
+        formatDateShort(iso) {
+            if (!iso) return '—';
+            return String(iso).slice(0, 10);
+        },
+
+        formatMonthDay(iso) {
+            if (!iso) return '—';
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
+            return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        },
+
+        syncSidebarListCount(listId, count) {
+            for (const space of this.spaces) {
+                for (const l of (space.folderless_lists || [])) {
+                    if (Number(l.id) === Number(listId)) l.tasks_count = count;
+                }
+                for (const f of (space.folders || [])) {
+                    for (const l of (f.task_lists || [])) {
+                        if (Number(l.id) === Number(listId)) l.tasks_count = count;
+                    }
+                }
+            }
+        },
+
+        // Projection & Views Lifecycle
+        async selectList(listId) {
+            this.activeListId = Number(listId);
+            this.selectedTask = null;
+            this.inlineAddStatusId = null;
+            this.closeProofing();
+            await this.fetchProjection();
+            this.subscribeToListChannel();
+        },
+
+        async fetchProjection(silent = false) {
+            if (!this.activeListId) return;
+            if (!silent) this.loading = true;
+            try {
+                const data = await this.api(`/lists/${this.activeListId}/projection`);
+                this.activeList = data.list;
+                this.statuses = data.statuses || [];
+                this.customFields = data.custom_fields || [];
+                this.members = data.members || [];
+                this.tasks = data.tasks || [];
+                this.activeTimer = data.active_timer || null;
+                if (typeof data.workspace_unresolved_comments_count === 'number') {
+                    this.totalUnresolvedCommentsCount = data.workspace_unresolved_comments_count;
+                }
+                this.syncSidebarListCount(this.activeListId, this.tasks.length);
+                this.$nextTick(() => this.mountActiveView());
+            } finally {
+                if (!silent) this.loading = false;
+            }
+        },
+
+        setView(view) {
+            this.activeView = view;
+            this.inlineAddStatusId = null;
+            this.$nextTick(() => this.mountActiveView());
+        },
+
+        cleanupViews() {
+            for (const s of sortableInstances) {
+                try { s.destroy(); } catch {}
+            }
+            sortableInstances = [];
+
+            if (calendarInstance) {
+                try { calendarInstance.destroy(); } catch {}
+                calendarInstance = null;
+            }
+            ganttInstance = null;
+        },
+
+        async mountActiveView() {
+            this.cleanupViews();
+            if (!this.activeListId) return;
+
+            const requestedView = this.activeView;
+
+            if (requestedView === 'board') {
+                await this.initKanbanSortables();
+            } else if (requestedView === 'list' && this.groupBy === 'status') {
+                await this.initListSortables();
+            } else if (requestedView === 'calendar') {
+                const { mountCalendarView } = await loadCalendarModule();
+                if (this.activeView !== 'calendar') return;
+                calendarInstance = mountCalendarView(
+                    this.$refs.calendarContainer,
+                    this.filteredTasks(),
+                    this.statusMap(),
+                    {
+                        initialView: this.calendarMode,
+                        onSelectTask: (taskId) => this.openTaskModal(taskId),
+                        onRescheduleTask: (taskId, start, due) => this.updateTaskDates(taskId, start, due),
+                        onTitleChange: (title) => { this.calendarTitle = title; },
+                    },
+                );
+            } else if (requestedView === 'gantt') {
+                const { mountGanttView } = await loadGanttModule();
+                if (this.activeView !== 'gantt') return;
+                ganttInstance = mountGanttView(
+                    this.$refs.ganttContainer,
+                    this.filteredTasks(),
+                    this.statusMap(),
+                    this.ganttMode,
+                    {
+                        showDependencies: this.showGanttDependencies,
+                        onSelectTask: (taskId) => this.openTaskModal(taskId),
+                        onDatesChanged: (taskId, start, due) => this.updateTaskDates(taskId, start, due),
+                    },
+                );
+            }
+        },
+
+        calendarPrev() {
+            calendarInstance?.prev();
+        },
+
+        calendarNext() {
+            calendarInstance?.next();
+        },
+
+        calendarToday() {
+            calendarInstance?.today();
+        },
+
+        setCalendarMode(mode) {
+            this.calendarMode = mode;
+            if (calendarInstance) {
+                calendarInstance.changeView(mode);
+            }
+        },
+
+        scheduledTasksCount() {
+            return this.filteredTasks().filter((t) => Boolean(t.start_date || t.due_date)).length;
+        },
+
+        currentMonthYearLabel() {
+            return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+        },
+
+        toggleGanttDependencies() {
+            this.showGanttDependencies = !this.showGanttDependencies;
+            this.mountActiveView();
+        },
+
+        ganttToday() {
+            this.mountActiveView();
+        },
+
+        setGanttMode(mode) {
+            this.ganttMode = mode;
+            if (ganttInstance && typeof ganttInstance.change_view_mode === 'function') {
+                ganttInstance.change_view_mode(mode);
+            } else {
+                this.mountActiveView();
+            }
+        },
+
+        async initKanbanSortables() {
+            const Sortable = await loadSortable();
+            if (this.activeView !== 'board') return;
+            const containers = document.querySelectorAll('[data-kanban-column]');
+            containers.forEach((colEl) => {
+                const instance = Sortable.create(colEl, {
+                    group: 'kanban-tasks',
+                    animation: 150,
+                    ghostClass: 'sortable-ghost',
+                    chosenClass: 'sortable-chosen',
+                    draggable: '[data-task-card]',
+                    onEnd: async (evt) => {
+                        const taskId = Number(evt.item.dataset.taskId);
+                        const targetStatusId = Number(evt.to.dataset.statusId);
+                        const orderedIds = Array.from(evt.to.querySelectorAll('[data-task-card]'))
+                            .map((el) => Number(el.dataset.taskId));
+                        const newIndex = orderedIds.indexOf(taskId);
+
+                        await this.moveTask(taskId, targetStatusId, newIndex >= 0 ? newIndex : 0, orderedIds);
+                    },
+                });
+                sortableInstances.push(instance);
+            });
+        },
+
+        async initListSortables() {
+            const Sortable = await loadSortable();
+            if (this.activeView !== 'list' || this.groupBy !== 'status') return;
+            const containers = document.querySelectorAll('[data-list-group]');
+            containers.forEach((groupEl) => {
+                const instance = Sortable.create(groupEl, {
+                    group: 'list-tasks',
+                    handle: '.drag-handle',
+                    animation: 150,
+                    ghostClass: 'sortable-ghost',
+                    draggable: '[data-task-row]',
+                    onEnd: async (evt) => {
+                        const taskId = Number(evt.item.dataset.taskId);
+                        const targetStatusId = Number(evt.to.dataset.statusId);
+                        if (!targetStatusId) return;
+                        const orderedIds = Array.from(evt.to.querySelectorAll('[data-task-row]'))
+                            .map((el) => Number(el.dataset.taskId));
+                        const newIndex = orderedIds.indexOf(taskId);
+
+                        await this.moveTask(taskId, targetStatusId, newIndex >= 0 ? newIndex : 0, orderedIds);
+                    },
+                });
+                sortableInstances.push(instance);
+            });
+        },
+
+        // Real-Time Laravel Reverb Subscription (Lazy-Loaded)
+        leaveEchoChannel() {
+            if (echoChannelName && window.Echo) {
+                try {
+                    window.Echo.leave(echoChannelName);
+                } catch {}
+                echoChannelName = null;
+            }
+        },
+
+        async subscribeToListChannel() {
+            this.leaveEchoChannel();
+            if (!this.currentWorkspace?.id || !this.activeListId) return;
+
+            const targetListId = this.activeListId;
+            const echo = await loadEchoClient();
+            if (!echo || Number(this.activeListId) !== Number(targetListId)) return;
+
+            echoChannelName = `workspace.${this.currentWorkspace.id}.list.${this.activeListId}`;
+            const scheduleRefresh = () => {
+                clearTimeout(reloadDebounceTimer);
+                reloadDebounceTimer = setTimeout(async () => {
+                    await this.fetchProjection(true);
+                    if (this.selectedTask) {
+                        await this.refreshSelectedTask();
+                    }
+                }, 250);
+            };
+
+            echo.private(echoChannelName)
+                .listen('.TaskCreated', scheduleRefresh)
+                .listen('.TaskUpdated', scheduleRefresh)
+                .listen('.TaskMoved', scheduleRefresh)
+                .listen('.CommentAdded', scheduleRefresh)
+                .listen('.CommentUpdated', scheduleRefresh)
+                .listen('.CommentResolved', scheduleRefresh)
+                .listen('.TimerToggled', scheduleRefresh);
+        },
+
+        async subscribeToWorkspaceChannel() {
+            if (!this.currentWorkspace?.id) return;
+            const echo = await loadEchoClient();
+            if (!echo) return;
+
+            if (workspaceEchoChannelName) {
+                try { echo.leave(workspaceEchoChannelName); } catch {}
+            }
+
+            workspaceEchoChannelName = `workspace.${this.currentWorkspace.id}`;
+            echo.private(workspaceEchoChannelName)
+                .listen('.HierarchyUpdated', async () => {
+                    await this.refreshSpaces();
+                    await this.ensureActiveListExists();
+                });
+        },
+
+        findFirstAvailableListId() {
+            for (const space of this.spaces) {
+                if ((space.folderless_lists || []).length > 0) {
+                    return Number(space.folderless_lists[0].id);
+                }
+                for (const folder of (space.folders || [])) {
+                    if ((folder.task_lists || []).length > 0) {
+                        return Number(folder.task_lists[0].id);
+                    }
+                }
+            }
+            return null;
+        },
+
+        listExistsInSpaces(listId) {
+            for (const space of this.spaces) {
+                if ((space.folderless_lists || []).some((l) => Number(l.id) === Number(listId))) return true;
+                for (const folder of (space.folders || [])) {
+                    if ((folder.task_lists || []).some((l) => Number(l.id) === Number(listId))) return true;
+                }
+            }
+            return false;
+        },
+
+        async ensureActiveListExists() {
+            if (this.activeListId && this.listExistsInSpaces(this.activeListId)) {
+                // Keep activeList title synced if renamed
+                for (const space of this.spaces) {
+                    const direct = (space.folderless_lists || []).find((l) => Number(l.id) === Number(this.activeListId));
+                    if (direct && this.activeList) this.activeList.name = direct.name;
+                    for (const folder of (space.folders || [])) {
+                        const nested = (folder.task_lists || []).find((l) => Number(l.id) === Number(this.activeListId));
+                        if (nested && this.activeList) this.activeList.name = nested.name;
+                    }
+                }
+                return;
+            }
+
+            const fallbackId = this.findFirstAvailableListId();
+            if (fallbackId) {
+                await this.selectList(fallbackId);
+            } else {
+                this.activeListId = null;
+                this.activeList = null;
+                this.tasks = [];
+                this.statuses = [];
+                this.customFields = [];
+                this.selectedTask = null;
+                this.leaveEchoChannel();
+            }
+        },
+
+        // Hierarchy Inline Rename & Delete Confirmation
+        isRenaming(type, id) {
+            return this.renamingItem?.type === type && Number(this.renamingItem?.id) === Number(id);
+        },
+
+        startRenameHierarchy(type, id, currentName) {
+            this.hierarchyMenuKey = null;
+            this.renamingItem = {
+                type,
+                id: Number(id),
+                name: currentName || '',
+                originalName: currentName || '',
+            };
+            this.$nextTick(() => {
+                const input = document.querySelector(`[data-rename-input="${type}-${id}"]`);
+                input?.focus();
+                input?.select();
+            });
+        },
+
+        cancelRenameHierarchy() {
+            this.renamingItem = null;
+        },
+
+        async commitRenameHierarchy() {
+            if (!this.renamingItem) return;
+            const { type, id, name, originalName } = this.renamingItem;
+            const trimmed = (name || '').trim();
+            this.renamingItem = null;
+
+            if (!trimmed || trimmed === originalName) return;
+
+            const endpoint = type === 'space'
+                ? `/spaces/${id}`
+                : (type === 'folder' ? `/folders/${id}` : `/lists/${id}`);
+
+            await this.api(endpoint, {
+                method: 'PATCH',
+                body: JSON.stringify({ name: trimmed }),
+            });
+
+            await this.refreshSpaces();
+            if (type === 'list' && Number(this.activeListId) === Number(id) && this.activeList) {
+                this.activeList.name = trimmed;
+            }
+            this.notify('Renamed successfully');
+        },
+
+        openDeleteHierarchyModal(type, item) {
+            this.hierarchyMenuKey = null;
+            let warning = 'This action cannot be undone.';
+
+            if (type === 'space') {
+                const folderCount = (item.folders || []).length;
+                const listCount = (item.folderless_lists || []).length
+                    + (item.folders || []).reduce((acc, f) => acc + (f.task_lists || []).length, 0);
+                warning = `Deleting this space will permanently remove ${folderCount} folder(s), ${listCount} list(s), and all nested tasks, comments, and time entries.`;
+            } else if (type === 'folder') {
+                const listCount = (item.task_lists || []).length;
+                const taskCount = (item.task_lists || []).reduce((acc, l) => acc + Number(l.tasks_count || 0), 0);
+                warning = `Deleting this folder will permanently remove ${listCount} nested list(s) and approximately ${taskCount} task(s).`;
+            } else if (type === 'list') {
+                const taskCount = Number(item.tasks_count || 0);
+                warning = `Deleting this list will permanently remove ${taskCount} task(s) along with its statuses, custom fields, comments, and attachments.`;
+            }
+
+            this.deleteConfirmTarget = {
+                type,
+                id: Number(item.id),
+                name: item.name,
+                warning,
+            };
+        },
+
+        async confirmDeleteHierarchy() {
+            if (!this.deleteConfirmTarget || this.deletingHierarchy) return;
+            const { type, id } = this.deleteConfirmTarget;
+            this.deletingHierarchy = true;
+
+            try {
+                const endpoint = type === 'space'
+                    ? `/spaces/${id}`
+                    : (type === 'folder' ? `/folders/${id}` : `/lists/${id}`);
+
+                await this.api(endpoint, { method: 'DELETE' });
+                this.deleteConfirmTarget = null;
+                await this.refreshSpaces();
+                await this.ensureActiveListExists();
+                this.notify('Deleted successfully');
+            } finally {
+                this.deletingHierarchy = false;
+            }
+        },
+
+        // Comment Inline Editing (Strict Author Ownership)
+        canEditComment(comment) {
+            return Boolean(comment && Number(comment.user_id) === Number(this.user?.id));
+        },
+
+        startEditComment(comment) {
+            if (!this.canEditComment(comment)) return;
+            this.editingCommentId = comment.id;
+            this.editingCommentBody = comment.body || '';
+        },
+
+        cancelEditComment() {
+            this.editingCommentId = null;
+            this.editingCommentBody = '';
+        },
+
+        async saveEditComment(comment) {
+            const trimmed = (this.editingCommentBody || '').trim();
+            if (!trimmed || this.savingCommentEdit) return;
+
+            this.savingCommentEdit = true;
+            try {
+                const res = await this.api(`/comments/${comment.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ body: trimmed }),
+                });
+
+                if (res.comment && this.selectedTask?.comments) {
+                    const idx = this.selectedTask.comments.findIndex((c) => Number(c.id) === Number(comment.id));
+                    if (idx >= 0) {
+                        this.selectedTask.comments[idx] = res.comment;
+                    }
+                }
+                this.cancelEditComment();
+                this.notify('Comment updated');
+            } finally {
+                this.savingCommentEdit = false;
+            }
+        },
+
+        // Hierarchy CRUD
+        async refreshSpaces() {
+            const data = await this.api('/spaces');
+            this.spaces = data.spaces || [];
+            this.initSidebarExpansion();
+        },
+
+        async createWorkspace() {
+            if (!this.newWorkspaceName.trim()) return;
+            await this.api('/workspaces', {
+                method: 'POST',
+                body: JSON.stringify({ name: this.newWorkspaceName.trim() }),
+            });
+            window.location.reload();
+        },
+
+        async switchWorkspace(workspaceId) {
+            await this.api('/workspaces/switch', {
+                method: 'POST',
+                body: JSON.stringify({ workspace_id: Number(workspaceId) }),
+            });
+            window.location.reload();
+        },
+
+        async createSpace() {
+            if (!this.newSpace.name.trim()) return;
+            await this.api('/spaces', {
+                method: 'POST',
+                body: JSON.stringify(this.newSpace),
+            });
+            this.newSpace = { name: '', color: '#5B5CE6' };
+            this.showNewSpaceModal = false;
+            await this.refreshSpaces();
+            this.notify('Space created');
+        },
+
+        openNewFolderModal(spaceId) {
+            this.newFolder = { space_id: spaceId, name: '' };
+            this.showNewFolderModal = true;
+        },
+
+        async createFolder() {
+            if (!this.newFolder.name.trim() || !this.newFolder.space_id) return;
+            await this.api(`/spaces/${this.newFolder.space_id}/folders`, {
+                method: 'POST',
+                body: JSON.stringify({ name: this.newFolder.name.trim() }),
+            });
+            this.showNewFolderModal = false;
+            await this.refreshSpaces();
+            this.notify('Folder created');
+        },
+
+        openNewListModal(spaceId, folderId = null) {
+            this.newList = { space_id: spaceId, folder_id: folderId, name: '' };
+            this.showNewListModal = true;
+        },
+
+        async createTaskList() {
+            if (!this.newList.name.trim() || !this.newList.space_id) return;
+            const res = await this.api(`/spaces/${this.newList.space_id}/lists`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    name: this.newList.name.trim(),
+                    folder_id: this.newList.folder_id,
+                }),
+            });
+            this.showNewListModal = false;
+            await this.refreshSpaces();
+            if (res.list?.id) {
+                await this.selectList(res.list.id);
+            }
+            this.notify('List created with default statuses');
+        },
+
+        async addStatus() {
+            if (!this.newStatus.name.trim() || !this.activeListId) return;
+            await this.api(`/lists/${this.activeListId}/statuses`, {
+                method: 'POST',
+                body: JSON.stringify(this.newStatus),
+            });
+            this.newStatus = { name: '', color: '#5B5CE6', type: 'in_progress' };
+            await this.fetchProjection(true);
+            this.notify('Status added');
+        },
+
+        async deleteStatus(statusId) {
+            await this.api(`/statuses/${statusId}`, { method: 'DELETE' });
+            await this.fetchProjection(true);
+            this.notify('Status deleted');
+        },
+
+        async addCustomField() {
+            if (!this.newField.name.trim() || !this.activeListId) return;
+            const options = this.newField.type === 'dropdown'
+                ? this.newField.optionsText.split(',').map((s) => s.trim()).filter(Boolean)
+                : null;
+
+            await this.api(`/lists/${this.activeListId}/custom-fields`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    name: this.newField.name.trim(),
+                    type: this.newField.type,
+                    options,
+                }),
+            });
+            this.newField = { name: '', type: 'text', optionsText: '' };
+            await this.fetchProjection(true);
+            this.notify('Custom field created');
+        },
+
+        async deleteCustomField(fieldId) {
+            await this.api(`/custom-fields/${fieldId}`, { method: 'DELETE' });
+            await this.fetchProjection(true);
+            this.notify('Custom field deleted');
+        },
+
+        // Task CRUD & Drag Operations
+        triggerQuickAdd(statusId = null) {
+            const targetId = statusId || this.statuses[0]?.id;
+            if (!targetId) return;
+            if (this.activeView !== 'list' && this.activeView !== 'board') {
+                this.setView('list');
+            }
+            this.collapsedGroups[`status-${targetId}`] = false;
+            this.inlineAddStatusId = targetId;
+            this.$nextTick(() => {
+                const input = document.querySelector(`[data-quick-add-input="${targetId}"]`);
+                input?.focus();
+            });
+        },
+
+        async quickCreateTask(statusId) {
+            const title = (this.quickTaskTitle[statusId] || '').trim();
+            if (!title || !this.activeListId) return;
+
+            await this.api(`/lists/${this.activeListId}/tasks`, {
+                method: 'POST',
+                body: JSON.stringify({ title, status_id: statusId }),
+            });
+            this.quickTaskTitle[statusId] = '';
+            this.inlineAddStatusId = null;
+            await this.fetchProjection(true);
+            this.notify('Task added');
+        },
+
+        async quickCreateSubtask(parentTaskId) {
+            const title = (this.quickSubtaskTitle[parentTaskId] || '').trim();
+            if (!title || !this.activeListId) return;
+
+            await this.api(`/lists/${this.activeListId}/tasks`, {
+                method: 'POST',
+                body: JSON.stringify({ title, parent_id: parentTaskId }),
+            });
+            this.quickSubtaskTitle[parentTaskId] = '';
+            this.expandedTasks[parentTaskId] = true;
+            await this.fetchProjection(true);
+        },
+
+        async cycleTaskStatus(task) {
+            if (!this.statuses.length) return;
+            const idx = this.statuses.findIndex((s) => Number(s.id) === Number(task.status_id));
+            const nextStatus = this.statuses[(idx + 1) % this.statuses.length];
+            if (!nextStatus) return;
+            await this.moveTask(task.id, nextStatus.id, 0);
+        },
+
+        async moveTask(taskId, statusId, order, orderedIds = null) {
+            const localTask = this.tasks.find((t) => Number(t.id) === Number(taskId));
+            if (localTask) {
+                localTask.status_id = statusId;
+                localTask.order = order;
+            }
+
+            try {
+                await this.api(`/tasks/${taskId}/move`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status_id: statusId, order, ordered_ids: orderedIds }),
+                });
+                await this.fetchProjection(true);
+            } catch {
+                await this.fetchProjection(true);
+            }
+        },
+
+        async updateTaskDates(taskId, startDate, dueDate) {
+            await this.api(`/tasks/${taskId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ start_date: startDate, due_date: dueDate }),
+            });
+            await this.fetchProjection(true);
+            this.notify('Schedule updated');
+        },
+
+        // Task Detail Modal
+        activityActionPhrase,
+        activityRelativeTime,
+        activityStatusPillClass,
+
+        async openTaskModal(taskId) {
+            this.taskModalTab = 'details';
+            this.taskRightTab = 'comments';
+            this.taskActivities = [];
+            this.showManualTimeForm = false;
+            this.showTimeEntriesList = false;
+            this.showSubtaskInlineAdd = false;
+            this.showDependencyForm = false;
+            this.showTaskAssigneeMenu = false;
+            this.showTaskOverflowMenu = false;
+            this.closeProofing();
+            const res = await this.api(`/tasks/${taskId}`);
+            this.hydrateSelectedTask(res.task);
+            this.commentFilter = this.unresolvedAssignedComments().length > 0 ? 'unresolved' : 'all';
+        },
+
+        async switchTaskRightTab(tab) {
+            this.taskRightTab = tab;
+            if (tab === 'activity' && this.selectedTask?.id) {
+                await this.loadTaskActivity(this.selectedTask.id);
+            }
+        },
+
+        async loadTaskActivity(taskId) {
+            this.loadingTaskActivity = true;
+            try {
+                const res = await this.api(`/tasks/${taskId}/activity`);
+                if (Number(this.selectedTask?.id) === Number(taskId)) {
+                    this.taskActivities = res.activities || [];
+                }
+            } finally {
+                this.loadingTaskActivity = false;
+            }
+        },
+
+        copyTaskLink() {
+            if (!this.selectedTask) return;
+            const url = `${window.location.origin}${window.location.pathname}?task=${this.selectedTask.id}`;
+            if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(url).catch(() => {});
+            }
+            this.notify('Task link copied');
+        },
+
+        formatFullDate(iso) {
+            if (!iso) return 'Set date';
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
+            return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+        },
+
+        formatFileSize(bytes) {
+            const b = Number(bytes) || 0;
+            if (b < 1024) return `${b} B`;
+            if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
+            return `${(b / 1048576).toFixed(1)} MB`;
+        },
+
+        relativeTime(iso) {
+            if (!iso) return '';
+            const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+            if (diffSec < 60) return 'just now';
+            const mins = Math.floor(diffSec / 60);
+            if (mins < 60) return `${mins} min ago`;
+            const hrs = Math.floor(mins / 60);
+            if (hrs < 24) return `${hrs}h ago`;
+            return this.formatMonthDay(iso);
+        },
+
+        activeTaskTimerDisplay() {
+            if (!this.selectedTask) return '00:00:00';
+            if (this.isTimerRunningForTask(this.selectedTask.id)) {
+                return this.formatDuration(this.activeTimerElapsedSeconds());
+            }
+            return this.taskTotalTrackedDisplay(this.selectedTask);
+        },
+
+        filteredModalComments() {
+            const comments = this.selectedTask?.comments || [];
+            if (this.commentFilter === 'unresolved') {
+                return comments.filter((c) => c.assigned_to && !c.is_resolved);
+            }
+            if (this.commentFilter === 'resolved') {
+                return comments.filter((c) => c.is_resolved);
+            }
+            return comments;
+        },
+
+        pinNumberForComment(comment) {
+            if (!comment?.attachment_id || !this.selectedTask?.comments) return null;
+            const siblings = this.selectedTask.comments.filter((c) =>
+                Number(c.attachment_id) === Number(comment.attachment_id)
+                && c.pin_x !== null && c.pin_y !== null,
+            );
+            const idx = siblings.findIndex((c) => Number(c.id) === Number(comment.id));
+            return idx >= 0 ? idx + 1 : null;
+        },
+
+        insertMention(target) {
+            const name = this.members[0]?.name || 'Team';
+            if (target === 'pin') {
+                this.pinComment.body = `${this.pinComment.body}${this.pinComment.body ? ' ' : ''}@${name} `;
+            } else {
+                this.newComment.body = `${this.newComment.body}${this.newComment.body ? ' ' : ''}@${name} `;
+            }
+        },
+
+        async refreshSelectedTask() {
+            if (!this.selectedTask?.id) return;
+            const res = await this.api(`/tasks/${this.selectedTask.id}`);
+            this.hydrateSelectedTask(res.task);
+            if (this.taskRightTab === 'activity') {
+                await this.loadTaskActivity(this.selectedTask.id);
+            }
+        },
+
+        hydrateSelectedTask(task) {
+            this.selectedTask = task;
+            const cfMap = {};
+            for (const f of this.customFields) {
+                const match = (task.custom_field_values || []).find((v) => Number(v.custom_field_id) === Number(f.id));
+                cfMap[f.id] = match ? (match.value ?? '') : '';
+            }
+            this.taskForm = {
+                title: task.title || '',
+                description: task.description || '',
+                status_id: task.status_id,
+                priority: task.priority || '',
+                start_date: task.start_date ? String(task.start_date).slice(0, 10) : '',
+                due_date: task.due_date ? String(task.due_date).slice(0, 10) : '',
+                assignee_ids: (task.assignees || []).map((u) => Number(u.id)),
+                custom_fields: cfMap,
+            };
+        },
+
+        toggleAssignee(userId) {
+            const id = Number(userId);
+            const idx = this.taskForm.assignee_ids.indexOf(id);
+            if (idx >= 0) {
+                this.taskForm.assignee_ids.splice(idx, 1);
+            } else {
+                this.taskForm.assignee_ids.push(id);
+            }
+        },
+
+        async saveTaskModal() {
+            if (!this.selectedTask) return;
+            await this.api(`/tasks/${this.selectedTask.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                    title: this.taskForm.title,
+                    description: this.taskForm.description,
+                    status_id: Number(this.taskForm.status_id),
+                    priority: this.taskForm.priority || null,
+                    start_date: this.taskForm.start_date || null,
+                    due_date: this.taskForm.due_date || null,
+                    assignee_ids: this.taskForm.assignee_ids,
+                    custom_fields: this.taskForm.custom_fields,
+                }),
+            });
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+            this.notify('Task saved');
+        },
+
+        async deleteSelectedTask() {
+            if (!this.selectedTask || !confirm('Delete this task and its subtasks?')) return;
+            await this.api(`/tasks/${this.selectedTask.id}`, { method: 'DELETE' });
+            this.selectedTask = null;
+            await this.fetchProjection(true);
+            this.notify('Task deleted');
+        },
+
+        async addModalSubtask() {
+            const title = this.newSubtaskInput.trim();
+            if (!title || !this.selectedTask || this.selectedTask.parent_id) return;
+
+            await this.api(`/lists/${this.selectedTask.task_list_id}/tasks`, {
+                method: 'POST',
+                body: JSON.stringify({ title, parent_id: this.selectedTask.id }),
+            });
+            this.newSubtaskInput = '';
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+        },
+
+        async addDependency() {
+            if (!this.selectedTask || !this.newDep.depends_on_task_id) return;
+            await this.api(`/tasks/${this.selectedTask.id}/dependencies`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    depends_on_task_id: Number(this.newDep.depends_on_task_id),
+                    type: this.newDep.type,
+                }),
+            });
+            this.newDep.depends_on_task_id = '';
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+            this.notify('Dependency linked');
+        },
+
+        async removeDependency(dependencyId) {
+            if (!this.selectedTask) return;
+            await this.api(`/tasks/${this.selectedTask.id}/dependencies/${dependencyId}`, {
+                method: 'DELETE',
+            });
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+        },
+
+        // Assigned Comments & Resolution
+        unresolvedAssignedComments() {
+            if (!this.selectedTask?.comments) return [];
+            return this.selectedTask.comments.filter((c) => c.assigned_to && !c.is_resolved);
+        },
+
+        async submitComment() {
+            const body = this.newComment.body.trim();
+            if (!body || !this.selectedTask) return;
+
+            await this.api(`/tasks/${this.selectedTask.id}/comments`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    body,
+                    assigned_to: this.newComment.assigned_to ? Number(this.newComment.assigned_to) : null,
+                }),
+            });
+            this.newComment = { body: '', assigned_to: '' };
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+        },
+
+        async toggleResolveComment(commentId, nextState = null) {
+            const body = nextState === null ? {} : { is_resolved: nextState };
+            await this.api(`/comments/${commentId}/resolve`, {
+                method: 'PATCH',
+                body: JSON.stringify(body),
+            });
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+            if (this.proofingAttachment) {
+                this.syncProofingAttachmentRef();
+            }
+        },
+
+        // Attachments & Visual Proofing (Images + PDF.js)
+        async uploadAttachment(event) {
+            const file = event.target.files?.[0];
+            if (!file || !this.selectedTask) return;
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            this.uploadingAttachment = true;
+            try {
+                await this.api(`/tasks/${this.selectedTask.id}/attachments`, {
+                    method: 'POST',
+                    body: formData,
+                });
+                event.target.value = '';
+                await this.refreshSelectedTask();
+                await this.fetchProjection(true);
+                this.notify('Attachment uploaded');
+            } finally {
+                this.uploadingAttachment = false;
+            }
+        },
+
+        async deleteAttachment(attachmentId) {
+            await this.api(`/attachments/${attachmentId}`, { method: 'DELETE' });
+            if (this.proofingAttachment?.id === attachmentId) {
+                this.closeProofing();
+            }
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+        },
+
+        syncProofingAttachmentRef() {
+            if (!this.proofingAttachment || !this.selectedTask?.attachments) return;
+            const updated = this.selectedTask.attachments.find((a) => a.id === this.proofingAttachment.id);
+            if (updated) this.proofingAttachment = updated;
+        },
+
+        async openProofing(attachment, targetPage = 1) {
+            this.proofingAttachment = attachment;
+            this.proofingPage = targetPage || 1;
+            this.proofingTotalPages = 1;
+            this.proofingZoom = 100;
+            this.proofingAddPinMode = true;
+            this.pendingPin = null;
+            this.highlightedCommentId = null;
+            activePdfDoc = null;
+
+            const unresolvedPins = this.visibleProofingPins().filter((c) => c.assigned_to && !c.is_resolved);
+            this.proofingFilter = unresolvedPins.length > 0 ? 'unresolved' : 'all';
+
+            if (attachment.is_pdf) {
+                this.proofingLoadingPdf = true;
+                try {
+                    const { loadPdfDocument, renderPdfPage } = await loadProofingModule();
+                    activePdfDoc = await loadPdfDocument(attachment.url);
+                    this.proofingTotalPages = activePdfDoc.numPages || 1;
+                    this.proofingPage = Math.min(this.proofingPage, this.proofingTotalPages);
+                    await this.$nextTick();
+                    await renderPdfPage(activePdfDoc, this.proofingPage, this.$refs.pdfCanvas, 1.35 * (this.proofingZoom / 100));
+                } catch (err) {
+                    this.notify('Failed to render PDF document', 'error');
+                    console.error(err);
+                } finally {
+                    this.proofingLoadingPdf = false;
+                }
+            }
+        },
+
+        async changePdfPage(delta) {
+            if (!activePdfDoc) return;
+            const next = this.proofingPage + delta;
+            if (next < 1 || next > this.proofingTotalPages) return;
+            this.proofingPage = next;
+            this.pendingPin = null;
+            const { renderPdfPage } = await loadProofingModule();
+            await renderPdfPage(activePdfDoc, this.proofingPage, this.$refs.pdfCanvas, 1.35 * (this.proofingZoom / 100));
+        },
+
+        async changeProofingZoom(delta) {
+            const next = Math.min(200, Math.max(50, this.proofingZoom + delta));
+            if (next === this.proofingZoom) return;
+            this.proofingZoom = next;
+            if (this.proofingAttachment?.is_pdf && activePdfDoc) {
+                const { renderPdfPage } = await loadProofingModule();
+                await renderPdfPage(activePdfDoc, this.proofingPage, this.$refs.pdfCanvas, 1.35 * (this.proofingZoom / 100));
+            }
+        },
+
+        closeProofing() {
+            this.proofingAttachment = null;
+            this.pendingPin = null;
+            this.highlightedCommentId = null;
+            activePdfDoc = null;
+        },
+
+        handleProofingClick(event) {
+            if (!this.proofingAddPinMode) return;
+            const surface = this.$refs.proofingSurface;
+            if (!surface || !this.proofingAttachment) return;
+            if (event.target.closest('.proofing-pin')) return;
+
+            const coords = computeRelativePin(event, surface);
+            this.pendingPin = {
+                x: coords.x,
+                y: coords.y,
+                page_number: this.proofingAttachment.is_pdf ? this.proofingPage : null,
+            };
+            this.pinComment = { body: '', assigned_to: '' };
+            this.$nextTick(() => this.$refs.pinCommentInput?.focus());
+        },
+
+        visibleProofingPins() {
+            if (!this.proofingAttachment || !this.selectedTask?.comments) return [];
+            return this.selectedTask.comments.filter((c) => {
+                if (Number(c.attachment_id) !== Number(this.proofingAttachment.id)) return false;
+                if (c.pin_x === null || c.pin_y === null) return false;
+                if (this.proofingAttachment.is_pdf) {
+                    return Number(c.page_number || 1) === Number(this.proofingPage);
+                }
+                return true;
+            });
+        },
+
+        filteredProofingPins() {
+            const pins = this.visibleProofingPins();
+            if (this.proofingFilter === 'unresolved') {
+                return pins.filter((c) => !c.is_resolved);
+            }
+            if (this.proofingFilter === 'resolved') {
+                return pins.filter((c) => c.is_resolved);
+            }
+            return pins;
+        },
+
+        unresolvedProofingPinsCount() {
+            return this.visibleProofingPins().filter((c) => !c.is_resolved).length;
+        },
+
+        async submitPinComment() {
+            const body = this.pinComment.body.trim();
+            if (!body || !this.pendingPin || !this.proofingAttachment || !this.selectedTask) return;
+
+            await this.api(`/tasks/${this.selectedTask.id}/comments`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    body,
+                    assigned_to: this.pinComment.assigned_to ? Number(this.pinComment.assigned_to) : null,
+                    attachment_id: this.proofingAttachment.id,
+                    pin_x: this.pendingPin.x,
+                    pin_y: this.pendingPin.y,
+                    page_number: this.pendingPin.page_number,
+                }),
+            });
+
+            this.pendingPin = null;
+            this.pinComment = { body: '', assigned_to: '' };
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+            this.syncProofingAttachmentRef();
+            this.notify('Proofing pin added');
+        },
+
+        jumpToCommentPin(comment) {
+            if (!comment.attachment_id || !this.selectedTask?.attachments) return;
+            const attachment = this.selectedTask.attachments.find((a) => Number(a.id) === Number(comment.attachment_id));
+            if (!attachment) return;
+            this.openProofing(attachment, comment.page_number || 1);
+            this.highlightedCommentId = comment.id;
+        },
+
+        // Time Tracking (Task-Level Only)
+        async startTimer(taskId) {
+            const res = await this.api(`/tasks/${taskId}/timer/start`, {
+                method: 'POST',
+                body: JSON.stringify({}),
+            });
+            const autoStopped = (res.stopped_entries || []).length;
+            await this.fetchProjection(true);
+            if (this.selectedTask) await this.refreshSelectedTask();
+            this.notify(autoStopped > 0 ? 'Previous timer stopped & new timer started' : 'Timer started');
+        },
+
+        async stopTimer(taskId) {
+            await this.api(`/tasks/${taskId}/timer/stop`, { method: 'POST' });
+            await this.fetchProjection(true);
+            if (this.selectedTask) await this.refreshSelectedTask();
+            this.notify('Timer stopped');
+        },
+
+        async addManualTimeEntry() {
+            if (!this.selectedTask) return;
+            const durationSeconds = (Number(this.manualTime.hours || 0) * 3600)
+                + (Number(this.manualTime.minutes || 0) * 60);
+
+            if (durationSeconds <= 0) {
+                this.notify('Enter hours or minutes greater than 0', 'error');
+                return;
+            }
+
+            await this.api(`/tasks/${this.selectedTask.id}/time-entries`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    duration_seconds: durationSeconds,
+                    description: this.manualTime.description || null,
+                    is_billable: Boolean(this.manualTime.is_billable),
+                }),
+            });
+
+            this.manualTime = { hours: 0, minutes: 30, description: '', is_billable: false };
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+            this.notify('Time logged');
+        },
+
+        async deleteTimeEntry(entryId) {
+            await this.api(`/time-entries/${entryId}`, { method: 'DELETE' });
+            await this.refreshSelectedTask();
+            await this.fetchProjection(true);
+            this.notify('Time entry removed');
+        },
+    };
+}
