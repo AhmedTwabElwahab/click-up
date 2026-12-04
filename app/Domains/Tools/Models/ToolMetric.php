@@ -2,22 +2,23 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ToolMetric extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     protected $table = 'tool_metrics';
 
     protected $fillable = [
-        'workspace_id',
         'key',
         'name',
         'category',
         'order',
+        'created_by',
+        'updated_by',
     ];
 
     public function branchMetrics(): HasMany

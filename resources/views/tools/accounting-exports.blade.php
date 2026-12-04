@@ -14,7 +14,7 @@
             try {
                 const res = await this.api('/tools/accounting-exports/reset', { method: 'POST', body: JSON.stringify({}) });
                 this.cached = { network: 0, cash: 0 };
-                this.notify(`Cleared ${res.deleted_count} cached accounting entries for this workspace.`);
+                this.notify(`Cleared ${res.deleted_count} cached accounting entries.`);
             } finally {
                 this.resetting = false;
             }

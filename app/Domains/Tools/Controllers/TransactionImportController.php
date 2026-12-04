@@ -21,7 +21,7 @@ class TransactionImportController extends Controller
         $context = ToolsViewContext::forRequest($request, 'transaction-import');
         $filterDate = $request->query('filter_date');
 
-        $transactions = ToolTransaction::with(['branch:id,name', 'device:id,device_number'])
+        $transactions = ToolTransaction::with(['branch:id,name', 'device:id,device_number', 'creator:id,name'])
             ->when($filterDate, fn ($q) => $q->whereDate('transaction_date', $filterDate))
             ->latest('transaction_date')
             ->latest('id')
@@ -37,8 +37,6 @@ class TransactionImportController extends Controller
 
     public function import(Request $request, SpreadsheetService $spreadsheets): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-
         $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120'],
         ]);
@@ -50,7 +48,7 @@ class TransactionImportController extends Controller
         $unmatched = [];
         $skipped = 0;
 
-        DB::transaction(function () use ($rows, $devicesByNumber, $spreadsheets, $workspaceId, &$created, &$unmatched, &$skipped): void {
+        DB::transaction(function () use ($rows, $devicesByNumber, $spreadsheets, &$created, &$unmatched, &$skipped): void {
             foreach ($rows as $row) {
                 $deviceNumber = trim((string) ($row['device_number'] ?? ''));
                 $amount = $row['amount'] ?? null;
@@ -78,26 +76,25 @@ class TransactionImportController extends Controller
                 }
 
                 $created[] = ToolTransaction::create([
-                    'workspace_id' => $workspaceId,
                     'branch_id' => $device->branch_id,
                     'device_id' => $device->id,
                     'amount' => (float) $amount,
                     'transaction_date' => $parsedDate->format('Y-m-d'),
-                ])->load(['branch:id,name', 'device:id,device_number']);
+                ])->load(['branch:id,name', 'device:id,device_number', 'creator:id,name']);
             }
         });
 
         $unmatchedList = array_map('strval', array_keys($unmatched));
 
-        Log::info('POS transactions imported.', [
-            'workspace_id' => $workspaceId,
+        Log::info('Global POS transactions imported.', [
+            'user_id' => $request->user()?->id,
             'imported_count' => count($created),
             'skipped_count' => $skipped,
             'unmatched_devices' => count($unmatchedList),
         ]);
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolTransaction',
             subjectId: $created[0]->id ?? 0,
             subjectTitle: count($created).' POS transactions imported',

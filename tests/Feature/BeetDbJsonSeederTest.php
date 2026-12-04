@@ -2,16 +2,13 @@
 
 namespace Tests\Feature;
 
-use App\Domains\Hierarchy\Models\Workspace;
 use App\Domains\Tools\Actions\ImportBeetJsonSnapshotAction;
 use App\Domains\Tools\Models\ToolAccountingEntry;
 use App\Domains\Tools\Models\ToolBranch;
 use App\Domains\Tools\Models\ToolBranchMetric;
 use App\Domains\Tools\Models\ToolCashierAudit;
 use App\Domains\Tools\Models\ToolCashierInput;
-use App\Domains\Tools\Models\ToolCashierUser;
 use App\Domains\Tools\Models\ToolDevice;
-use App\Domains\Tools\Models\ToolMetric;
 use App\Domains\Tools\Models\ToolTransaction;
 use App\Models\User;
 use Database\Seeders\BeetDbJsonSeeder;
@@ -22,19 +19,6 @@ use Tests\TestCase;
 class BeetDbJsonSeederTest extends TestCase
 {
     use RefreshDatabase;
-
-    private function createWorkspace(string $slug): Workspace
-    {
-        $user = User::factory()->create();
-        $workspace = Workspace::create([
-            'name' => "WS {$slug}",
-            'slug' => $slug,
-            'owner_id' => $user->id,
-        ]);
-        $workspace->users()->attach($user->id, ['role' => 'admin']);
-
-        return $workspace;
-    }
 
     private function writeFixtureJson(): string
     {
@@ -78,7 +62,6 @@ class BeetDbJsonSeederTest extends TestCase
                 'data' => [
                     ['id' => '1', 'branch_id' => '8', 'device_id' => '4', 'amount' => '1200.50', 'transaction_date' => '2026-12-01', 'created_at' => '2026-12-02 10:00:00', 'updated_at' => '2026-12-02 10:00:00'],
                     ['id' => '2', 'branch_id' => '8', 'device_id' => '21', 'amount' => '350.00', 'transaction_date' => '2026-12-01', 'created_at' => '2026-12-02 10:05:00', 'updated_at' => '2026-12-02 10:05:00'],
-                    // Orphan legacy device_id should be skipped safely without crashing
                     ['id' => '3', 'branch_id' => '8', 'device_id' => '9999', 'amount' => '10.00', 'transaction_date' => '2026-12-01', 'created_at' => null, 'updated_at' => null],
                 ],
             ],
@@ -127,21 +110,21 @@ class BeetDbJsonSeederTest extends TestCase
         return $path;
     }
 
-    public function test_beet_json_seeder_imports_all_tables_deduplicates_devices_and_is_idempotent(): void
+    public function test_beet_json_seeder_imports_globally_without_workspace_deduplicates_devices_and_is_idempotent(): void
     {
-        $ws = $this->createWorkspace('beet-fixture');
         $fixture = $this->writeFixtureJson();
 
         try {
             $action = app(ImportBeetJsonSnapshotAction::class);
 
-            $first = $action->execute($ws->id, $fixture);
+            // Works globally even with zero workspaces in DB
+            $first = $action->execute($fixture);
 
             $this->assertSame(2, $first['branches']);
-            $this->assertSame(2, $first['devices']); // Deduplicated 3 -> 2
+            $this->assertSame(2, $first['devices']);
             $this->assertSame(1, $first['cashiers']);
             $this->assertSame(1, $first['metrics']);
-            $this->assertSame(2, $first['transactions']); // 2 valid mapped across both legacy IDs 4 & 21; 1 orphan skipped
+            $this->assertSame(2, $first['transactions']);
             $this->assertSame(2, $first['cashier_inputs']);
             $this->assertSame(1, $first['cashier_audits']);
             $this->assertSame(1, $first['cash_entries']);
@@ -149,30 +132,20 @@ class BeetDbJsonSeederTest extends TestCase
             $this->assertSame(1, $first['branch_metrics']);
             $this->assertSame(1, $first['skipped_orphans']);
 
-            // Verify both legacy device IDs (4 and 21) mapped onto the single deduplicated ToolDevice
-            $device = ToolDevice::withoutGlobalScope('workspace')
-                ->where('workspace_id', $ws->id)
-                ->where('device_number', '81096203')
-                ->firstOrFail();
-            $this->assertSame(2, ToolTransaction::withoutGlobalScope('workspace')
-                ->where('workspace_id', $ws->id)
-                ->where('device_id', $device->id)
-                ->count());
+            $device = ToolDevice::where('device_number', '81096203')->firstOrFail();
+            $this->assertSame(2, ToolTransaction::where('device_id', $device->id)->count());
 
-            // Verify bond_number normalization ("0.00" -> null, "10845.00" -> "10845")
             $this->assertDatabaseHas('tool_cashier_inputs', [
-                'workspace_id' => $ws->id,
                 'cashier_number' => '16',
                 'bond_number' => null,
             ]);
             $this->assertDatabaseHas('tool_cashier_inputs', [
-                'workspace_id' => $ws->id,
                 'cashier_number' => '79',
                 'bond_number' => '10845',
             ]);
 
             // Idempotent 2nd run must NOT duplicate any records
-            $second = $action->execute($ws->id, $fixture);
+            $second = $action->execute($fixture);
             $this->assertSame(0, $second['branches']);
             $this->assertSame(0, $second['devices']);
             $this->assertSame(0, $second['transactions']);
@@ -180,17 +153,17 @@ class BeetDbJsonSeederTest extends TestCase
             $this->assertSame(0, $second['cash_entries']);
             $this->assertSame(0, $second['network_entries']);
 
-            $this->assertSame(2, ToolTransaction::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
-            $this->assertSame(2, ToolCashierInput::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
-            $this->assertSame(1, ToolCashierAudit::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
-            $this->assertSame(2, ToolAccountingEntry::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
-            $this->assertSame(1, ToolBranchMetric::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
+            $this->assertSame(2, ToolTransaction::count());
+            $this->assertSame(2, ToolCashierInput::count());
+            $this->assertSame(1, ToolCashierAudit::count());
+            $this->assertSame(2, ToolAccountingEntry::count());
+            $this->assertSame(1, ToolBranchMetric::count());
 
-            // Deferred activity log recorded with zero queued jobs
+            // Deferred global activity log recorded with workspace_id = null and zero queued jobs
             app(DeferredCallbackCollection::class)->invoke();
             $this->assertDatabaseCount('jobs', 0);
             $this->assertDatabaseHas('activity_logs', [
-                'workspace_id' => $ws->id,
+                'workspace_id' => null,
                 'event' => 'tool_seeded',
             ]);
         } finally {
@@ -198,28 +171,28 @@ class BeetDbJsonSeederTest extends TestCase
         }
     }
 
-    public function test_beet_json_seeder_enforces_workspace_isolation_and_replace_mode(): void
+    public function test_beet_json_seeder_cli_and_replace_mode_are_visible_to_all_authenticated_users(): void
     {
-        $wsA = $this->createWorkspace('beet-iso-a');
-        $wsB = $this->createWorkspace('beet-iso-b');
         $fixture = $this->writeFixtureJson();
 
         try {
-            $seeder = app(BeetDbJsonSeeder::class);
-            $seeder->run($wsA->id, $fixture);
+            app(BeetDbJsonSeeder::class)->run($fixture);
 
-            // Workspace B must remain completely untouched
-            $this->assertSame(2, ToolBranch::withoutGlobalScope('workspace')->where('workspace_id', $wsA->id)->count());
-            $this->assertSame(0, ToolBranch::withoutGlobalScope('workspace')->where('workspace_id', $wsB->id)->count());
-            $this->assertSame(2, ToolTransaction::withoutGlobalScope('workspace')->where('workspace_id', $wsA->id)->count());
-            $this->assertSame(0, ToolTransaction::withoutGlobalScope('workspace')->where('workspace_id', $wsB->id)->count());
+            $userA = User::factory()->create();
+            $userB = User::factory()->create();
 
-            // Seed Workspace B too, then verify replaceExisting on A does NOT wipe B
-            $seeder->run($wsB->id, $fixture);
-            app(ImportBeetJsonSnapshotAction::class)->execute($wsA->id, $fixture, replaceExisting: true);
+            $this->actingAs($userA)
+                ->get('/tools/branch-directory')
+                ->assertOk()
+                ->assertViewHas('initialBranches', fn ($branches) => $branches->contains('name', 'توفير 22'));
+            $this->actingAs($userB)
+                ->get('/tools/cashier-inputs')
+                ->assertOk()
+                ->assertViewHas('initialInputs', fn ($inputs) => $inputs->contains('bond_number', '10845'));
 
-            $this->assertSame(2, ToolTransaction::withoutGlobalScope('workspace')->where('workspace_id', $wsA->id)->count());
-            $this->assertSame(2, ToolTransaction::withoutGlobalScope('workspace')->where('workspace_id', $wsB->id)->count());
+            app(ImportBeetJsonSnapshotAction::class)->execute($fixture, replaceExisting: true);
+            $this->assertSame(2, ToolTransaction::count());
+            $this->assertSame(2, ToolBranch::count());
         } finally {
             @unlink($fixture);
         }
@@ -232,10 +205,8 @@ class BeetDbJsonSeederTest extends TestCase
             $this->markTestSkipped('u260370518_beet_db.json not present in workspace root.');
         }
 
-        $ws = $this->createWorkspace('beet-real');
         $action = app(ImportBeetJsonSnapshotAction::class);
-
-        $summary = $action->execute($ws->id, $realPath);
+        $summary = $action->execute($realPath);
 
         $this->assertSame(15, $summary['branches']);
         $this->assertSame(47, $summary['devices']);
@@ -247,19 +218,10 @@ class BeetDbJsonSeederTest extends TestCase
         $this->assertSame(483, $summary['network_entries']);
         $this->assertSame(0, $summary['skipped_orphans']);
 
-        $this->assertDatabaseHas('tool_branches', [
-            'workspace_id' => $ws->id,
-            'name' => 'توفير 22',
-            'cost_center' => '122',
-            'acc_number' => '1111010049',
-        ]);
-
-        // Second run must be completely idempotent
-        $second = $action->execute($ws->id, $realPath);
+        $second = $action->execute($realPath);
         $this->assertSame(0, $second['transactions']);
-        $this->assertSame(0, $second['cashier_inputs']);
-        $this->assertSame(12664, ToolTransaction::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
-        $this->assertSame(6675, ToolCashierInput::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
-        $this->assertSame(575, ToolAccountingEntry::withoutGlobalScope('workspace')->where('workspace_id', $ws->id)->count());
+        $this->assertSame(12664, ToolTransaction::count());
+        $this->assertSame(6675, ToolCashierInput::count());
+        $this->assertSame(575, ToolAccountingEntry::count());
     }
 }

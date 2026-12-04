@@ -20,10 +20,9 @@ class GenerateAccountingEntriesAction
      *
      * @return Collection<int, ToolAccountingEntry>
      */
-    public function generateNetworkEntries(int $workspaceId, string $date, bool $regenerate = false): Collection
+    public function generateNetworkEntries(string $date, bool $regenerate = false): Collection
     {
-        $existing = ToolAccountingEntry::where('workspace_id', $workspaceId)
-            ->where('entry_type', ToolAccountingEntry::TYPE_NETWORK)
+        $existing = ToolAccountingEntry::where('entry_type', ToolAccountingEntry::TYPE_NETWORK)
             ->whereDate('due_date', $date)
             ->orderBy('id')
             ->get();
@@ -32,17 +31,15 @@ class GenerateAccountingEntriesAction
             return $existing;
         }
 
-        return DB::transaction(function () use ($workspaceId, $date): Collection {
-            ToolAccountingEntry::where('workspace_id', $workspaceId)
-                ->where('entry_type', ToolAccountingEntry::TYPE_NETWORK)
+        return DB::transaction(function () use ($date): Collection {
+            ToolAccountingEntry::where('entry_type', ToolAccountingEntry::TYPE_NETWORK)
                 ->whereDate('due_date', $date)
                 ->delete();
 
-            $branches = ToolBranch::where('workspace_id', $workspaceId)
-                ->with([
-                    'transactions' => fn ($q) => $q->whereDate('transaction_date', $date),
-                    'cashierInputs' => fn ($q) => $q->whereDate('input_date', $date),
-                ])
+            $branches = ToolBranch::with([
+                'transactions' => fn ($q) => $q->whereDate('transaction_date', $date),
+                'cashierInputs' => fn ($q) => $q->whereDate('input_date', $date),
+            ])
                 ->orderBy('id')
                 ->get();
 
@@ -58,7 +55,6 @@ class GenerateAccountingEntriesAction
                     $count++;
                     $sumDebit += (float) $tx->amount;
                     $created->push(ToolAccountingEntry::create([
-                        'workspace_id' => $workspaceId,
                         'entry_type' => ToolAccountingEntry::TYPE_NETWORK,
                         'account_number' => '1112010002',
                         'analytical_account' => '2',
@@ -75,7 +71,6 @@ class GenerateAccountingEntriesAction
                     $count++;
                     $sumCredit += (float) $input->network_value;
                     $created->push(ToolAccountingEntry::create([
-                        'workspace_id' => $workspaceId,
                         'entry_type' => ToolAccountingEntry::TYPE_NETWORK,
                         'account_number' => $branch->acc_number,
                         'analytical_account' => $input->cashier_number,
@@ -91,7 +86,6 @@ class GenerateAccountingEntriesAction
                 if ($count > 0) {
                     $diff = round($sumDebit - $sumCredit, 2);
                     $created->push(ToolAccountingEntry::create([
-                        'workspace_id' => $workspaceId,
                         'entry_type' => ToolAccountingEntry::TYPE_NETWORK,
                         'account_number' => '3221010004',
                         'analytical_account' => '',
@@ -105,14 +99,13 @@ class GenerateAccountingEntriesAction
                 }
             }
 
-            Log::info('Generated network accounting entries.', [
-                'workspace_id' => $workspaceId,
+            Log::info('Generated global network accounting entries.', [
                 'date' => $date,
                 'entries_count' => $created->count(),
             ]);
 
             ActivityRecorder::record(
-                workspaceId: $workspaceId,
+                workspaceId: null,
                 subjectType: 'ToolAccounting',
                 subjectId: 0,
                 subjectTitle: "قيد مبيعات الشبكة ({$date})",
@@ -129,10 +122,9 @@ class GenerateAccountingEntriesAction
      *
      * @return Collection<int, ToolAccountingEntry>
      */
-    public function generateCashEntries(int $workspaceId, string $date, bool $regenerate = false): Collection
+    public function generateCashEntries(string $date, bool $regenerate = false): Collection
     {
-        $existing = ToolAccountingEntry::where('workspace_id', $workspaceId)
-            ->where('entry_type', ToolAccountingEntry::TYPE_CASH)
+        $existing = ToolAccountingEntry::where('entry_type', ToolAccountingEntry::TYPE_CASH)
             ->whereDate('due_date', $date)
             ->orderBy('id')
             ->get();
@@ -141,16 +133,14 @@ class GenerateAccountingEntriesAction
             return $existing;
         }
 
-        return DB::transaction(function () use ($workspaceId, $date): Collection {
-            ToolAccountingEntry::where('workspace_id', $workspaceId)
-                ->where('entry_type', ToolAccountingEntry::TYPE_CASH)
+        return DB::transaction(function () use ($date): Collection {
+            ToolAccountingEntry::where('entry_type', ToolAccountingEntry::TYPE_CASH)
                 ->whereDate('due_date', $date)
                 ->delete();
 
-            $branches = ToolBranch::where('workspace_id', $workspaceId)
-                ->with([
-                    'cashierInputs' => fn ($q) => $q->whereDate('input_date', $date),
-                ])
+            $branches = ToolBranch::with([
+                'cashierInputs' => fn ($q) => $q->whereDate('input_date', $date),
+            ])
                 ->orderBy('id')
                 ->get();
 
@@ -158,7 +148,6 @@ class GenerateAccountingEntriesAction
             $created = collect();
 
             $created->push(ToolAccountingEntry::create([
-                'workspace_id' => $workspaceId,
                 'entry_type' => ToolAccountingEntry::TYPE_CASH,
                 'account_number' => '1111010008',
                 'analytical_account' => '',
@@ -179,7 +168,6 @@ class GenerateAccountingEntriesAction
                     }
 
                     $created->push(ToolAccountingEntry::create([
-                        'workspace_id' => $workspaceId,
                         'entry_type' => ToolAccountingEntry::TYPE_CASH,
                         'account_number' => $branch->acc_number,
                         'analytical_account' => $input->cashier_number,
@@ -193,14 +181,13 @@ class GenerateAccountingEntriesAction
                 }
             }
 
-            Log::info('Generated cash accounting entries.', [
-                'workspace_id' => $workspaceId,
+            Log::info('Generated global cash accounting entries.', [
                 'date' => $date,
                 'entries_count' => $created->count(),
             ]);
 
             ActivityRecorder::record(
-                workspaceId: $workspaceId,
+                workspaceId: null,
                 subjectType: 'ToolAccounting',
                 subjectId: 0,
                 subjectTitle: "قيد مبيعات النقد ({$date})",
@@ -217,11 +204,11 @@ class GenerateAccountingEntriesAction
      *
      * @return array<int, array<string, mixed>>
      */
-    public function computeAuditDiscrepancies(int $workspaceId, ?string $date = null): array
+    public function computeAuditDiscrepancies(?string $date = null): array
     {
-        $branches = ToolBranch::where('workspace_id', $workspaceId)->get()->keyBy('id');
+        $branches = ToolBranch::all()->keyBy('id');
 
-        $inputs = ToolCashierInput::where('workspace_id', $workspaceId)
+        $inputs = ToolCashierInput::query()
             ->when($date, fn ($q) => $q->whereDate('input_date', $date))
             ->select(
                 'branch_id',
@@ -235,7 +222,7 @@ class GenerateAccountingEntriesAction
             ->get()
             ->keyBy(fn ($r) => "{$r->branch_id}|{$r->cashier_number}|".Carbon::parse($r->input_date)->format('Y-m-d'));
 
-        $audits = ToolCashierAudit::where('workspace_id', $workspaceId)
+        $audits = ToolCashierAudit::query()
             ->when($date, fn ($q) => $q->whereDate('audit_date', $date))
             ->select(
                 'branch_id',

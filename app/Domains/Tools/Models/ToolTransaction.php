@@ -2,22 +2,23 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ToolTransaction extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     protected $table = 'tool_transactions';
 
     protected $fillable = [
-        'workspace_id',
         'branch_id',
         'device_id',
         'amount',
         'transaction_date',
+        'created_by',
+        'updated_by',
     ];
 
     protected function casts(): array

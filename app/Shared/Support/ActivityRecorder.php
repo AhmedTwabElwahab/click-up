@@ -12,7 +12,7 @@ use function Illuminate\Support\defer;
 class ActivityRecorder
 {
     public static function record(
-        int $workspaceId,
+        ?int $workspaceId,
         string $subjectType,
         int $subjectId,
         string $subjectTitle,
@@ -20,7 +20,7 @@ class ActivityRecorder
         ?array $properties = null,
         ?int $userId = null,
     ): void {
-        if ($workspaceId <= 0) {
+        if ($workspaceId !== null && $workspaceId <= 0) {
             return;
         }
 

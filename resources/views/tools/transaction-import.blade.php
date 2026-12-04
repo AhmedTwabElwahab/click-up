@@ -78,7 +78,15 @@
         <div class="divide-y divide-[#E2E8F0]">
             <template x-for="tx in transactions" :key="tx.id">
                 <div class="flex flex-col md:grid md:grid-cols-12 gap-1.5 md:gap-3 px-4 py-3 text-xs md:items-center">
-                    <div class="md:col-span-3 tabular-nums text-slate-500" x-text="String(tx.transaction_date || '').slice(0, 10)"></div>
+                    <div class="md:col-span-3">
+                        <div class="tabular-nums text-slate-500" x-text="String(tx.transaction_date || '').slice(0, 10)"></div>
+                        <template x-if="tx.creator?.name">
+                            <div class="mt-0.5 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                                <span class="w-4 h-4 rounded-full bg-indigo-100 text-[#4F46E5] text-[9px] font-bold inline-flex items-center justify-center shrink-0" x-text="initials(tx.creator.name)"></span>
+                                <span class="truncate max-w-[130px]" x-text="tx.creator.name"></span>
+                            </div>
+                        </template>
+                    </div>
                     <div class="md:col-span-3 font-semibold text-slate-900" x-text="tx.branch?.name || ('#' + tx.branch_id)"></div>
                     <div class="md:col-span-3 font-mono text-slate-600" x-text="tx.device?.device_number || tx.device_id"></div>
                     <div class="md:col-span-2 md:text-right font-semibold tabular-nums text-slate-900" x-text="formatMoney(tx.amount)"></div>

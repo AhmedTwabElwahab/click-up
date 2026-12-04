@@ -42,9 +42,11 @@
         </div>
 
         <div class="flex items-center gap-2 text-xs text-slate-500 shrink-0">
-            <span class="hidden md:inline font-medium text-slate-700">{{ $workspace['name'] }}</span>
-            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span class="hidden sm:inline">{{ $currentUser['name'] }}</span>
+            <span class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                Shared Globally
+            </span>
+            <span class="hidden sm:inline font-medium text-slate-700">{{ $currentUser['name'] }}</span>
         </div>
     </header>
 

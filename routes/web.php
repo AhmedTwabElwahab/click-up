@@ -34,10 +34,58 @@ Route::middleware('guest')->group(function () {
 
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
-// Workspace creation & switching (authenticated, outside active workspace binding)
+// Workspace creation, switching & Global Tools Suite (authenticated, no workspace isolation on Tools)
 Route::middleware('auth')->group(function () {
     Route::post('/workspaces', [WorkspaceController::class, 'store'])->name('workspaces.store');
     Route::post('/workspaces/switch', [WorkspaceController::class, 'switch'])->name('workspaces.switch');
+
+    // Globally Shared Workspace Tools Suite (Beet Tofer Financial & Retail Ops)
+    Route::prefix('tools')->name('tools.')->group(function () {
+        Route::get('/', [ToolsHubController::class, 'index'])->name('index');
+
+        // 1. Cashier Inputs
+        Route::get('/cashier-inputs', [CashierInputController::class, 'index'])->name('cashier-inputs.index');
+        Route::post('/cashier-inputs', [CashierInputController::class, 'store'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.store');
+        Route::patch('/cashier-inputs/{cashierInput}', [CashierInputController::class, 'update'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.update');
+        Route::delete('/cashier-inputs/{cashierInput}', [CashierInputController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.destroy');
+
+        // 2. POS Transaction Import
+        Route::get('/transaction-import', [TransactionImportController::class, 'index'])->name('transaction-import.index');
+        Route::post('/transaction-import', [TransactionImportController::class, 'import'])->middleware('throttle:uploads')->name('transaction-import.import');
+        Route::delete('/transaction-import/{transaction}', [TransactionImportController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('transaction-import.destroy');
+
+        // 3. Balance Audits (Import + CRUD)
+        Route::get('/balance-audits', [BalanceAuditController::class, 'index'])->name('balance-audits.index');
+        Route::post('/balance-audits/import', [BalanceAuditController::class, 'import'])->middleware('throttle:uploads')->name('balance-audits.import');
+        Route::post('/balance-audits', [BalanceAuditController::class, 'store'])->middleware('throttle:workspace-mutations')->name('balance-audits.store');
+        Route::patch('/balance-audits/{cashierAudit}', [BalanceAuditController::class, 'update'])->middleware('throttle:workspace-mutations')->name('balance-audits.update');
+        Route::delete('/balance-audits/{cashierAudit}', [BalanceAuditController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('balance-audits.destroy');
+
+        // 4. Accounting Exports (Network, Cash, Box Audits + Safe Reset)
+        Route::get('/accounting-exports', [AccountingExportController::class, 'index'])->name('accounting-exports.index');
+        Route::post('/accounting-exports/network', [AccountingExportController::class, 'exportNetwork'])->name('accounting-exports.network');
+        Route::post('/accounting-exports/cash', [AccountingExportController::class, 'exportCash'])->name('accounting-exports.cash');
+        Route::post('/accounting-exports/audits', [AccountingExportController::class, 'exportAudits'])->name('accounting-exports.audits');
+        Route::post('/accounting-exports/reset', [AccountingExportController::class, 'reset'])->middleware('throttle:workspace-mutations')->name('accounting-exports.reset');
+
+        // 5. Branch Directory (Branches, POS Devices, Cashiers + Seed Defaults)
+        Route::get('/branch-directory', [BranchDirectoryController::class, 'index'])->name('branch-directory.index');
+        Route::post('/branch-directory/seed-defaults', [BranchDirectoryController::class, 'seedDefaults'])->middleware('throttle:workspace-mutations')->name('branch-directory.seed-defaults');
+        Route::post('/branch-directory/branches', [BranchDirectoryController::class, 'storeBranch'])->middleware('throttle:workspace-mutations')->name('branch-directory.branches.store');
+        Route::patch('/branch-directory/branches/{branch}', [BranchDirectoryController::class, 'updateBranch'])->middleware('throttle:workspace-mutations')->name('branch-directory.branches.update');
+        Route::delete('/branch-directory/branches/{branch}', [BranchDirectoryController::class, 'destroyBranch'])->middleware('throttle:workspace-mutations')->name('branch-directory.branches.destroy');
+        Route::post('/branch-directory/devices', [BranchDirectoryController::class, 'storeDevice'])->middleware('throttle:workspace-mutations')->name('branch-directory.devices.store');
+        Route::patch('/branch-directory/devices/{device}', [BranchDirectoryController::class, 'updateDevice'])->middleware('throttle:workspace-mutations')->name('branch-directory.devices.update');
+        Route::delete('/branch-directory/devices/{device}', [BranchDirectoryController::class, 'destroyDevice'])->middleware('throttle:workspace-mutations')->name('branch-directory.devices.destroy');
+        Route::post('/branch-directory/cashiers', [BranchDirectoryController::class, 'storeCashier'])->middleware('throttle:workspace-mutations')->name('branch-directory.cashiers.store');
+        Route::patch('/branch-directory/cashiers/{cashier}', [BranchDirectoryController::class, 'updateCashier'])->middleware('throttle:workspace-mutations')->name('branch-directory.cashiers.update');
+        Route::delete('/branch-directory/cashiers/{cashier}', [BranchDirectoryController::class, 'destroyCashier'])->middleware('throttle:workspace-mutations')->name('branch-directory.cashiers.destroy');
+
+        // 6. Branch KPIs / Metrics
+        Route::get('/branch-metrics', [BranchMetricController::class, 'index'])->name('branch-metrics.index');
+        Route::post('/branch-metrics/import', [BranchMetricController::class, 'import'])->middleware('throttle:workspace-mutations')->name('branch-metrics.import');
+        Route::get('/branch-metrics/export', [BranchMetricController::class, 'export'])->name('branch-metrics.export');
+    });
 });
 
 // Tenant-Isolated Application & API Endpoints
@@ -110,52 +158,4 @@ Route::middleware(['auth', 'workspace'])->group(function () {
     Route::post('/tasks/{task}/time-entries', [TimeEntryController::class, 'storeManual'])->middleware('throttle:workspace-mutations')->name('time-entries.store');
     Route::patch('/time-entries/{timeEntry}', [TimeEntryController::class, 'update'])->middleware('throttle:workspace-mutations')->name('time-entries.update');
     Route::delete('/time-entries/{timeEntry}', [TimeEntryController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('time-entries.destroy');
-
-    // Migrated Workspace Tools Suite (Beet Tofer Financial & Retail Ops)
-    Route::prefix('tools')->name('tools.')->group(function () {
-        Route::get('/', [ToolsHubController::class, 'index'])->name('index');
-
-        // 1. Cashier Inputs
-        Route::get('/cashier-inputs', [CashierInputController::class, 'index'])->name('cashier-inputs.index');
-        Route::post('/cashier-inputs', [CashierInputController::class, 'store'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.store');
-        Route::patch('/cashier-inputs/{cashierInput}', [CashierInputController::class, 'update'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.update');
-        Route::delete('/cashier-inputs/{cashierInput}', [CashierInputController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.destroy');
-
-        // 2. POS Transaction Import
-        Route::get('/transaction-import', [TransactionImportController::class, 'index'])->name('transaction-import.index');
-        Route::post('/transaction-import', [TransactionImportController::class, 'import'])->middleware('throttle:uploads')->name('transaction-import.import');
-        Route::delete('/transaction-import/{transaction}', [TransactionImportController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('transaction-import.destroy');
-
-        // 3. Balance Audits (Import + CRUD)
-        Route::get('/balance-audits', [BalanceAuditController::class, 'index'])->name('balance-audits.index');
-        Route::post('/balance-audits/import', [BalanceAuditController::class, 'import'])->middleware('throttle:uploads')->name('balance-audits.import');
-        Route::post('/balance-audits', [BalanceAuditController::class, 'store'])->middleware('throttle:workspace-mutations')->name('balance-audits.store');
-        Route::patch('/balance-audits/{cashierAudit}', [BalanceAuditController::class, 'update'])->middleware('throttle:workspace-mutations')->name('balance-audits.update');
-        Route::delete('/balance-audits/{cashierAudit}', [BalanceAuditController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('balance-audits.destroy');
-
-        // 4. Accounting Exports (Network, Cash, Box Audits + Safe Reset)
-        Route::get('/accounting-exports', [AccountingExportController::class, 'index'])->name('accounting-exports.index');
-        Route::post('/accounting-exports/network', [AccountingExportController::class, 'exportNetwork'])->name('accounting-exports.network');
-        Route::post('/accounting-exports/cash', [AccountingExportController::class, 'exportCash'])->name('accounting-exports.cash');
-        Route::post('/accounting-exports/audits', [AccountingExportController::class, 'exportAudits'])->name('accounting-exports.audits');
-        Route::post('/accounting-exports/reset', [AccountingExportController::class, 'reset'])->middleware('throttle:workspace-mutations')->name('accounting-exports.reset');
-
-        // 5. Branch Directory (Branches, POS Devices, Cashiers + Seed Defaults)
-        Route::get('/branch-directory', [BranchDirectoryController::class, 'index'])->name('branch-directory.index');
-        Route::post('/branch-directory/seed-defaults', [BranchDirectoryController::class, 'seedDefaults'])->middleware('throttle:workspace-mutations')->name('branch-directory.seed-defaults');
-        Route::post('/branch-directory/branches', [BranchDirectoryController::class, 'storeBranch'])->middleware('throttle:workspace-mutations')->name('branch-directory.branches.store');
-        Route::patch('/branch-directory/branches/{branch}', [BranchDirectoryController::class, 'updateBranch'])->middleware('throttle:workspace-mutations')->name('branch-directory.branches.update');
-        Route::delete('/branch-directory/branches/{branch}', [BranchDirectoryController::class, 'destroyBranch'])->middleware('throttle:workspace-mutations')->name('branch-directory.branches.destroy');
-        Route::post('/branch-directory/devices', [BranchDirectoryController::class, 'storeDevice'])->middleware('throttle:workspace-mutations')->name('branch-directory.devices.store');
-        Route::patch('/branch-directory/devices/{device}', [BranchDirectoryController::class, 'updateDevice'])->middleware('throttle:workspace-mutations')->name('branch-directory.devices.update');
-        Route::delete('/branch-directory/devices/{device}', [BranchDirectoryController::class, 'destroyDevice'])->middleware('throttle:workspace-mutations')->name('branch-directory.devices.destroy');
-        Route::post('/branch-directory/cashiers', [BranchDirectoryController::class, 'storeCashier'])->middleware('throttle:workspace-mutations')->name('branch-directory.cashiers.store');
-        Route::patch('/branch-directory/cashiers/{cashier}', [BranchDirectoryController::class, 'updateCashier'])->middleware('throttle:workspace-mutations')->name('branch-directory.cashiers.update');
-        Route::delete('/branch-directory/cashiers/{cashier}', [BranchDirectoryController::class, 'destroyCashier'])->middleware('throttle:workspace-mutations')->name('branch-directory.cashiers.destroy');
-
-        // 6. Branch KPIs / Metrics
-        Route::get('/branch-metrics', [BranchMetricController::class, 'index'])->name('branch-metrics.index');
-        Route::post('/branch-metrics/import', [BranchMetricController::class, 'import'])->middleware('throttle:workspace-mutations')->name('branch-metrics.import');
-        Route::get('/branch-metrics/export', [BranchMetricController::class, 'export'])->name('branch-metrics.export');
-    });
 });

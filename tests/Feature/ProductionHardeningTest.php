@@ -28,6 +28,15 @@ class ProductionHardeningTest extends TestCase
             ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
             ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
             ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+        // Shared hosting / Cloudflare reverse proxy HTTPS detection attaches HSTS header
+        $proxiedHttps = $this->withServerVariables(['HTTP_X_FORWARDED_PROTO' => 'https'])
+            ->get('/login')
+            ->assertOk();
+        $proxiedHttps->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+
+        // Outside local environment, login view must NOT leak seeded demo credentials
+        $response->assertDontSee('admin@clickup.local');
     }
 
     public function test_login_endpoint_enforces_brute_force_rate_limit(): void

@@ -12,14 +12,13 @@ use Illuminate\Support\Facades\DB;
 class SeedWorkspaceToolsDefaultsAction
 {
     /**
-     * Idempotently populate the standard Beet Tofer branches, POS devices, cashiers, and metrics
-     * scoped strictly to the given workspace.
+     * Idempotently populate the globally shared Beet Tofer branches, POS devices, cashiers, and metrics.
      *
      * @return array{branches: int, devices: int, cashiers: int, metrics: int}
      */
-    public function execute(int $workspaceId): array
+    public function execute(): array
     {
-        return DB::transaction(function () use ($workspaceId): array {
+        return DB::transaction(function (): array {
             $defaultBranches = [
                 ['code' => 6,  'name' => 'توفير 6',  'cost_center' => '105', 'acc_number' => '1111010015'],
                 ['code' => 7,  'name' => 'توفير 7',  'cost_center' => '106', 'acc_number' => '1111010017'],
@@ -41,8 +40,8 @@ class SeedWorkspaceToolsDefaultsAction
             $branchesCreated = 0;
 
             foreach ($defaultBranches as $b) {
-                $branch = ToolBranch::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'acc_number' => $b['acc_number']],
+                $branch = ToolBranch::firstOrCreate(
+                    ['acc_number' => $b['acc_number']],
                     ['name' => $b['name'], 'cost_center' => $b['cost_center']],
                 );
                 if ($branch->wasRecentlyCreated) {
@@ -70,8 +69,8 @@ class SeedWorkspaceToolsDefaultsAction
 
             $devicesCreated = 0;
             foreach ($defaultDevices as [$code, $devNum]) {
-                $device = ToolDevice::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'device_number' => $devNum],
+                $device = ToolDevice::firstOrCreate(
+                    ['device_number' => $devNum],
                     ['branch_id' => $branchIdByCode[$code]],
                 );
                 if ($device->wasRecentlyCreated) {
@@ -98,8 +97,8 @@ class SeedWorkspaceToolsDefaultsAction
 
             $cashiersCreated = 0;
             foreach ($defaultCashiers as [$code, $cashierNum, $extUserId]) {
-                $cu = ToolCashierUser::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'external_user_id' => $extUserId],
+                $cu = ToolCashierUser::firstOrCreate(
+                    ['external_user_id' => $extUserId],
                     ['branch_id' => $branchIdByCode[$code], 'cashier_number' => $cashierNum],
                 );
                 if ($cu->wasRecentlyCreated) {
@@ -117,8 +116,8 @@ class SeedWorkspaceToolsDefaultsAction
 
             $metricsCreated = 0;
             foreach ($defaultMetrics as $m) {
-                $metric = ToolMetric::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'key' => $m['key']],
+                $metric = ToolMetric::firstOrCreate(
+                    ['key' => $m['key']],
                     ['name' => $m['name'], 'category' => $m['category'], 'order' => $m['order']],
                 );
                 if ($metric->wasRecentlyCreated) {
@@ -127,9 +126,9 @@ class SeedWorkspaceToolsDefaultsAction
             }
 
             ActivityRecorder::record(
-                workspaceId: $workspaceId,
+                workspaceId: null,
                 subjectType: 'ToolDirectory',
-                subjectId: $workspaceId,
+                subjectId: 0,
                 subjectTitle: 'Default Branches, Devices & Metrics',
                 event: 'tool_seeded',
                 properties: [

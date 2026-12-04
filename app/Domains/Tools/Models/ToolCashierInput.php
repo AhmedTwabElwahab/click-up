@@ -2,18 +2,17 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ToolCashierInput extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     protected $table = 'tool_cashier_inputs';
 
     protected $fillable = [
-        'workspace_id',
         'branch_id',
         'cashier_number',
         'cash_value',
@@ -21,6 +20,8 @@ class ToolCashierInput extends Model
         'sales_return',
         'bond_number',
         'input_date',
+        'created_by',
+        'updated_by',
     ];
 
     protected function casts(): array

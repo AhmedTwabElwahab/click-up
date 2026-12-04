@@ -24,7 +24,7 @@ class BalanceAuditController extends Controller
         $filterDate = $request->query('filter_date');
 
         $branches = ToolBranch::orderBy('id')->get(['id', 'name']);
-        $audits = ToolCashierAudit::with('branch:id,name')
+        $audits = ToolCashierAudit::with(['branch:id,name', 'creator:id,name', 'updater:id,name'])
             ->when($filterDate, fn ($q) => $q->whereDate('audit_date', $filterDate))
             ->latest('audit_date')
             ->latest('id')
@@ -41,8 +41,6 @@ class BalanceAuditController extends Controller
 
     public function import(Request $request, SpreadsheetService $spreadsheets): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-
         $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120'],
         ]);
@@ -54,7 +52,7 @@ class BalanceAuditController extends Controller
         $unmatched = [];
         $skipped = 0;
 
-        DB::transaction(function () use ($rows, $cashiersByUserId, $spreadsheets, $workspaceId, &$created, &$unmatched, &$skipped): void {
+        DB::transaction(function () use ($rows, $cashiersByUserId, $spreadsheets, &$created, &$unmatched, &$skipped): void {
             foreach ($rows as $row) {
                 $extUserId = trim((string) ($row['user_id'] ?? ''));
                 $balance = $row['balance'] ?? null;
@@ -82,26 +80,25 @@ class BalanceAuditController extends Controller
                 }
 
                 $created[] = ToolCashierAudit::create([
-                    'workspace_id' => $workspaceId,
                     'branch_id' => $cashierUser->branch_id,
                     'external_user_id' => (int) $extUserId,
                     'cashier_number' => $cashierUser->cashier_number,
                     'balance' => (float) $balance,
                     'audit_date' => $parsedDate->format('Y-m-d'),
-                ])->load('branch:id,name');
+                ])->load(['branch:id,name', 'creator:id,name', 'updater:id,name']);
             }
         });
 
         $unmatchedList = array_map('strval', array_keys($unmatched));
 
-        Log::info('Cashier balance audits imported.', [
-            'workspace_id' => $workspaceId,
+        Log::info('Global cashier balance audits imported.', [
+            'user_id' => $request->user()?->id,
             'imported_count' => count($created),
             'unmatched_users' => count($unmatchedList),
         ]);
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolCashierAudit',
             subjectId: $created[0]->id ?? 0,
             subjectTitle: count($created).' cashier balance audits imported',
@@ -119,38 +116,24 @@ class BalanceAuditController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-
         $data = $request->validate([
             'audit_date' => ['required', 'date'],
-            'branch_id' => [
-                'required',
-                'integer',
-                Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId),
-            ],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
             'cashier_number' => ['required', 'string', 'max:50'],
             'external_user_id' => ['nullable', 'integer', 'min:1'],
             'balance' => ['required', 'numeric'],
         ]);
 
-        $audit = ToolCashierAudit::create(array_merge($data, [
-            'workspace_id' => $workspaceId,
-        ]))->load('branch:id,name');
+        $audit = ToolCashierAudit::create($data)->load(['branch:id,name', 'creator:id,name', 'updater:id,name']);
 
         return response()->json(['audit' => $audit], 201);
     }
 
     public function update(Request $request, ToolCashierAudit $cashierAudit): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-
         $data = $request->validate([
             'audit_date' => ['required', 'date'],
-            'branch_id' => [
-                'required',
-                'integer',
-                Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId),
-            ],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
             'cashier_number' => ['required', 'string', 'max:50'],
             'external_user_id' => ['nullable', 'integer', 'min:1'],
             'balance' => ['required', 'numeric'],
@@ -158,7 +141,7 @@ class BalanceAuditController extends Controller
 
         $cashierAudit->update($data);
 
-        return response()->json(['audit' => $cashierAudit->fresh('branch:id,name')]);
+        return response()->json(['audit' => $cashierAudit->fresh(['branch:id,name', 'creator:id,name', 'updater:id,name'])]);
     }
 
     public function destroy(ToolCashierAudit $cashierAudit): JsonResponse

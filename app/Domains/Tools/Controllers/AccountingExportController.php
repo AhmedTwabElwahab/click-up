@@ -17,11 +17,10 @@ class AccountingExportController extends Controller
 {
     public function index(Request $request, GenerateAccountingEntriesAction $action): View
     {
-        $workspaceId = (int) session('current_workspace_id');
         $context = ToolsViewContext::forRequest($request, 'accounting-exports');
         $filterDate = $request->query('filter_date');
 
-        $discrepancies = $action->computeAuditDiscrepancies($workspaceId, $filterDate);
+        $discrepancies = $action->computeAuditDiscrepancies($filterDate);
 
         $cachedCounts = [
             'network' => ToolAccountingEntry::where('entry_type', ToolAccountingEntry::TYPE_NETWORK)->count(),
@@ -40,13 +39,12 @@ class AccountingExportController extends Controller
         GenerateAccountingEntriesAction $action,
         SpreadsheetService $spreadsheets,
     ): StreamedResponse {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
             'date' => ['required', 'date'],
             'regenerate' => ['sometimes', 'boolean'],
         ]);
 
-        $entries = $action->generateNetworkEntries($workspaceId, $data['date'], (bool) ($data['regenerate'] ?? false));
+        $entries = $action->generateNetworkEntries($data['date'], (bool) ($data['regenerate'] ?? false));
 
         return $spreadsheets->downloadAccountingEntries($entries, "network_entries_{$data['date']}.xlsx");
     }
@@ -56,20 +54,18 @@ class AccountingExportController extends Controller
         GenerateAccountingEntriesAction $action,
         SpreadsheetService $spreadsheets,
     ): StreamedResponse {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
             'date' => ['required', 'date'],
             'regenerate' => ['sometimes', 'boolean'],
         ]);
 
-        $entries = $action->generateCashEntries($workspaceId, $data['date'], (bool) ($data['regenerate'] ?? false));
+        $entries = $action->generateCashEntries($data['date'], (bool) ($data['regenerate'] ?? false));
 
         return $spreadsheets->downloadAccountingEntries($entries, "cash_entries_{$data['date']}.xlsx");
     }
 
     public function exportAudits(Request $request, SpreadsheetService $spreadsheets): StreamedResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
             'export_type' => ['required', 'in:single,range,all'],
             'date' => ['nullable', 'date'],
@@ -89,7 +85,7 @@ class AccountingExportController extends Controller
         };
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolAccounting',
             subjectId: 0,
             subjectTitle: "Box Audit Export ({$type})",
@@ -97,22 +93,21 @@ class AccountingExportController extends Controller
             properties: ['export_type' => $type, 'date' => $date, 'from' => $from, 'to' => $to],
         );
 
-        return $spreadsheets->downloadBoxAuditReport($workspaceId, $type, $date, $from, $to, $filename);
+        return $spreadsheets->downloadBoxAuditReport($type, $date, $from, $to, $filename);
     }
 
     public function reset(Request $request): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
             'date' => ['nullable', 'date'],
         ]);
 
-        $deleted = ToolAccountingEntry::where('workspace_id', $workspaceId)
+        $deleted = ToolAccountingEntry::query()
             ->when(! empty($data['date']), fn ($q) => $q->whereDate('due_date', $data['date']))
             ->delete();
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolAccounting',
             subjectId: 0,
             subjectTitle: 'Cleared generated accounting entries',

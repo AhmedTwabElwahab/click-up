@@ -2,22 +2,23 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ToolBranchMetric extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     protected $table = 'tool_branch_metrics';
 
     protected $fillable = [
-        'workspace_id',
         'branch_id',
         'metric_id',
         'metric_date',
         'value',
+        'created_by',
+        'updated_by',
     ];
 
     protected function casts(): array

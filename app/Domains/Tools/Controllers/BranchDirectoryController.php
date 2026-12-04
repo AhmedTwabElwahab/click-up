@@ -20,35 +20,33 @@ class BranchDirectoryController extends Controller
         $context = ToolsViewContext::forRequest($request, 'branch-directory');
 
         return view('tools.branch-directory', array_merge($context, [
-            'initialBranches' => ToolBranch::withCount(['devices', 'cashierUsers'])->orderBy('id')->get(),
-            'initialDevices' => ToolDevice::with('branch:id,name')->latest('id')->get(),
-            'initialCashiers' => ToolCashierUser::with('branch:id,name')->latest('id')->get(),
+            'initialBranches' => ToolBranch::with(['creator:id,name', 'updater:id,name'])->withCount(['devices', 'cashierUsers'])->orderBy('id')->get(),
+            'initialDevices' => ToolDevice::with(['branch:id,name', 'creator:id,name', 'updater:id,name'])->latest('id')->get(),
+            'initialCashiers' => ToolCashierUser::with(['branch:id,name', 'creator:id,name', 'updater:id,name'])->latest('id')->get(),
         ]));
     }
 
-    public function seedDefaults(Request $request, SeedWorkspaceToolsDefaultsAction $action): JsonResponse
+    public function seedDefaults(SeedWorkspaceToolsDefaultsAction $action): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-        $seeded = $action->execute($workspaceId);
+        $seeded = $action->execute();
 
         return response()->json([
             'seeded' => $seeded,
-            'branches' => ToolBranch::withCount(['devices', 'cashierUsers'])->orderBy('id')->get(),
-            'devices' => ToolDevice::with('branch:id,name')->latest('id')->get(),
-            'cashiers' => ToolCashierUser::with('branch:id,name')->latest('id')->get(),
+            'branches' => ToolBranch::with(['creator:id,name', 'updater:id,name'])->withCount(['devices', 'cashierUsers'])->orderBy('id')->get(),
+            'devices' => ToolDevice::with(['branch:id,name', 'creator:id,name', 'updater:id,name'])->latest('id')->get(),
+            'cashiers' => ToolCashierUser::with(['branch:id,name', 'creator:id,name', 'updater:id,name'])->latest('id')->get(),
         ]);
     }
 
     public function storeBranch(Request $request): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'cost_center' => ['required', 'string', 'max:50'],
             'acc_number' => ['required', 'string', 'max:64'],
         ]);
 
-        $branch = ToolBranch::create(array_merge($data, ['workspace_id' => $workspaceId]));
+        $branch = ToolBranch::create($data)->load(['creator:id,name', 'updater:id,name']);
         $branch->devices_count = 0;
         $branch->cashier_users_count = 0;
 
@@ -65,7 +63,7 @@ class BranchDirectoryController extends Controller
 
         $branch->update($data);
 
-        return response()->json(['branch' => $branch->fresh()->loadCount(['devices', 'cashierUsers'])]);
+        return response()->json(['branch' => $branch->fresh(['creator:id,name', 'updater:id,name'])->loadCount(['devices', 'cashierUsers'])]);
     }
 
     public function destroyBranch(ToolBranch $branch): JsonResponse
@@ -77,28 +75,26 @@ class BranchDirectoryController extends Controller
 
     public function storeDevice(Request $request): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
-            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId)],
-            'device_number' => ['required', 'string', 'max:64', Rule::unique('tool_devices', 'device_number')->where('workspace_id', $workspaceId)],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
+            'device_number' => ['required', 'string', 'max:64', Rule::unique('tool_devices', 'device_number')],
         ]);
 
-        $device = ToolDevice::create(array_merge($data, ['workspace_id' => $workspaceId]))->load('branch:id,name');
+        $device = ToolDevice::create($data)->load(['branch:id,name', 'creator:id,name', 'updater:id,name']);
 
         return response()->json(['device' => $device], 201);
     }
 
     public function updateDevice(Request $request, ToolDevice $device): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
-            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId)],
-            'device_number' => ['required', 'string', 'max:64', Rule::unique('tool_devices', 'device_number')->where('workspace_id', $workspaceId)->ignore($device->id)],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
+            'device_number' => ['required', 'string', 'max:64', Rule::unique('tool_devices', 'device_number')->ignore($device->id)],
         ]);
 
         $device->update($data);
 
-        return response()->json(['device' => $device->fresh('branch:id,name')]);
+        return response()->json(['device' => $device->fresh(['branch:id,name', 'creator:id,name', 'updater:id,name'])]);
     }
 
     public function destroyDevice(ToolDevice $device): JsonResponse
@@ -110,30 +106,28 @@ class BranchDirectoryController extends Controller
 
     public function storeCashier(Request $request): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
-            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId)],
-            'external_user_id' => ['required', 'integer', 'min:1', Rule::unique('tool_cashier_users', 'external_user_id')->where('workspace_id', $workspaceId)],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
+            'external_user_id' => ['required', 'integer', 'min:1', Rule::unique('tool_cashier_users', 'external_user_id')],
             'cashier_number' => ['required', 'string', 'max:50'],
         ]);
 
-        $cashier = ToolCashierUser::create(array_merge($data, ['workspace_id' => $workspaceId]))->load('branch:id,name');
+        $cashier = ToolCashierUser::create($data)->load(['branch:id,name', 'creator:id,name', 'updater:id,name']);
 
         return response()->json(['cashier' => $cashier], 201);
     }
 
     public function updateCashier(Request $request, ToolCashierUser $cashier): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $data = $request->validate([
-            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId)],
-            'external_user_id' => ['required', 'integer', 'min:1', Rule::unique('tool_cashier_users', 'external_user_id')->where('workspace_id', $workspaceId)->ignore($cashier->id)],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
+            'external_user_id' => ['required', 'integer', 'min:1', Rule::unique('tool_cashier_users', 'external_user_id')->ignore($cashier->id)],
             'cashier_number' => ['required', 'string', 'max:50'],
         ]);
 
         $cashier->update($data);
 
-        return response()->json(['cashier' => $cashier->fresh('branch:id,name')]);
+        return response()->json(['cashier' => $cashier->fresh(['branch:id,name', 'creator:id,name', 'updater:id,name'])]);
     }
 
     public function destroyCashier(ToolCashierUser $cashier): JsonResponse

@@ -17,3 +17,5 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
+/deploy/*.zip
+/u260370518_beet_db.json

@@ -2,20 +2,21 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ToolDevice extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     protected $table = 'tool_devices';
 
     protected $fillable = [
-        'workspace_id',
         'branch_id',
         'device_number',
+        'created_by',
+        'updated_by',
     ];
 
     public function branch(): BelongsTo

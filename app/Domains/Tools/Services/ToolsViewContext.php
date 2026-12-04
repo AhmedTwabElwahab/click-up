@@ -3,7 +3,6 @@
 namespace App\Domains\Tools\Services;
 
 use App\Domains\Hierarchy\Models\TaskList;
-use App\Domains\Hierarchy\Models\Workspace;
 use Illuminate\Http\Request;
 
 class ToolsViewContext
@@ -15,25 +14,34 @@ class ToolsViewContext
      */
     public static function forRequest(Request $request, string $activeTool): array
     {
-        $workspace = Workspace::findOrFail((int) session('current_workspace_id'));
         $user = $request->user();
+        $sessionWorkspaceId = session('current_workspace_id');
 
-        $taskLists = TaskList::with('space:id,name')
-            ->orderBy('space_id')
-            ->orderBy('order')
-            ->get(['id', 'space_id', 'name'])
-            ->map(fn (TaskList $l) => [
-                'id' => $l->id,
-                'name' => $l->name,
-                'space_name' => $l->space?->name ?? 'Space',
-            ])
-            ->values()
-            ->all();
+        $workspace = $sessionWorkspaceId
+            ? $user->workspaces()->where('workspaces.id', (int) $sessionWorkspaceId)->first()
+            : null;
+        $workspace ??= $user->workspaces()->orderBy('workspaces.id')->first();
+
+        $taskLists = $workspace
+            ? TaskList::withoutGlobalScope('workspace')
+                ->where('workspace_id', $workspace->id)
+                ->with(['space' => fn ($q) => $q->withoutGlobalScope('workspace')->select('id', 'name')])
+                ->orderBy('space_id')
+                ->orderBy('order')
+                ->get(['id', 'space_id', 'name'])
+                ->map(fn (TaskList $l) => [
+                    'id' => $l->id,
+                    'name' => $l->name,
+                    'space_name' => $l->space?->name ?? 'Space',
+                ])
+                ->values()
+                ->all()
+            : [];
 
         return [
             'workspace' => [
-                'id' => $workspace->id,
-                'name' => $workspace->name,
+                'id' => $workspace?->id,
+                'name' => $workspace?->name ?? 'Global Tools',
             ],
             'currentUser' => [
                 'id' => $user->id,

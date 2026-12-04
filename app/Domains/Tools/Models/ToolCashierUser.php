@@ -2,21 +2,22 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ToolCashierUser extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     protected $table = 'tool_cashier_users';
 
     protected $fillable = [
-        'workspace_id',
         'branch_id',
         'external_user_id',
         'cashier_number',
+        'created_by',
+        'updated_by',
     ];
 
     public function branch(): BelongsTo

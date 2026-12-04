@@ -33,38 +33,48 @@ class BranchMetricController extends Controller
             ->mapWithKeys(fn ($r) => ["{$r->branch_id}:{$r->metric_id}" => round((float) $r->total, 2)])
             ->all();
 
+        $latestAuthors = ToolBranchMetric::with(['creator:id,name', 'updater:id,name'])
+            ->when($filterDate, fn ($q) => $q->whereDate('metric_date', $filterDate))
+            ->latest('updated_at')
+            ->latest('id')
+            ->get()
+            ->unique('branch_id')
+            ->mapWithKeys(fn (ToolBranchMetric $m) => [
+                $m->branch_id => $m->updater?->name ?? $m->creator?->name,
+            ])
+            ->filter()
+            ->all();
+
         return view('tools.branch-metrics', array_merge($context, [
             'branches' => $branches,
             'metrics' => $metrics,
             'totalsMap' => $totals,
+            'latestAuthors' => $latestAuthors,
             'filterDate' => $filterDate,
         ]));
     }
 
     public function import(Request $request): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-
         $validated = $request->validate([
-            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId)],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
             'date' => ['required', 'date'],
             'metrics' => ['required', 'array', 'min:1'],
-            'metrics.*.key' => ['required', 'string', Rule::exists('tool_metrics', 'key')->where('workspace_id', $workspaceId)],
+            'metrics.*.key' => ['required', 'string', Rule::exists('tool_metrics', 'key')],
             'metrics.*.value' => ['required', 'numeric'],
         ]);
 
-        $metricsByKey = ToolMetric::where('workspace_id', $workspaceId)->get()->keyBy('key');
+        $metricsByKey = ToolMetric::all()->keyBy('key');
 
-        DB::transaction(function () use ($validated, $metricsByKey, $workspaceId): void {
+        DB::transaction(function () use ($validated, $metricsByKey): void {
             foreach ($validated['metrics'] as $item) {
                 $metric = $metricsByKey->get($item['key']);
                 if (! $metric) {
                     continue;
                 }
 
-                ToolBranchMetric::withoutGlobalScope('workspace')->updateOrCreate(
+                ToolBranchMetric::updateOrCreate(
                     [
-                        'workspace_id' => $workspaceId,
                         'branch_id' => (int) $validated['branch_id'],
                         'metric_id' => $metric->id,
                         'metric_date' => $validated['date'],
@@ -77,7 +87,7 @@ class BranchMetricController extends Controller
         });
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolBranchMetric',
             subjectId: (int) $validated['branch_id'],
             subjectTitle: "Branch KPIs ({$validated['date']})",
@@ -95,10 +105,9 @@ class BranchMetricController extends Controller
 
     public function export(Request $request, SpreadsheetService $spreadsheets): StreamedResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
         $date = $request->query('date') ?: null;
         $filename = $date ? "branch_metrics_{$date}.xlsx" : 'branch_metrics_all.xlsx';
 
-        return $spreadsheets->downloadBranchMetricsReport($workspaceId, $date, $filename);
+        return $spreadsheets->downloadBranchMetricsReport($date, $filename);
     }
 }

@@ -95,5 +95,11 @@ export default function toolsShellComponent(config = {}) {
             const n = Number(val || 0);
             return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         },
+
+        initials(name) {
+            const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+            if (!parts.length) return '?';
+            return parts.slice(0, 2).map(p => p[0]).join('').toUpperCase();
+        },
     };
 }

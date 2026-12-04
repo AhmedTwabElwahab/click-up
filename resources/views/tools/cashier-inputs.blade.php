@@ -101,7 +101,7 @@
 
     @if ($branches->isEmpty())
         <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-3">
-            <span>No branches configured in this workspace yet. Add or seed branches first.</span>
+            <span>No branches configured yet. Add or seed branches first.</span>
             <a href="{{ route('tools.branch-directory.index') }}" class="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold">Go to Branch Directory →</a>
         </div>
     @endif
@@ -220,6 +220,15 @@
                                 <div class="md:col-span-2">
                                     <div class="font-semibold text-slate-900" x-text="row.branch?.name || ('#' + row.branch_id)"></div>
                                     <div class="text-2xs text-slate-400 tabular-nums" x-text="String(row.input_date || '').slice(0, 10)"></div>
+                                    <template x-if="row.creator?.name">
+                                        <div class="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                                            <span class="w-4 h-4 rounded-full bg-indigo-100 text-[#4F46E5] text-[9px] font-bold inline-flex items-center justify-center shrink-0" x-text="initials(row.creator.name)"></span>
+                                            <span class="truncate max-w-[130px]" x-text="row.creator.name"></span>
+                                            <template x-if="row.updater?.id && row.updater.id !== row.creator.id">
+                                                <span class="text-slate-400" x-text="`· edited by ${row.updater.name}`"></span>
+                                            </template>
+                                        </div>
+                                    </template>
                                 </div>
                                 <div class="md:col-span-1 font-medium text-slate-700" x-text="`#${row.cashier_number}`"></div>
                                 <div class="md:col-span-2 md:text-right tabular-nums"><span class="md:hidden text-slate-400">Cash: </span><span class="font-medium text-slate-900" x-text="formatMoney(row.cash_value)"></span></div>

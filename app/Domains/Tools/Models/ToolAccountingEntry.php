@@ -2,12 +2,12 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 
 class ToolAccountingEntry extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     public const TYPE_NETWORK = 'network';
 
@@ -16,7 +16,6 @@ class ToolAccountingEntry extends Model
     protected $table = 'tool_accounting_entries';
 
     protected $fillable = [
-        'workspace_id',
         'entry_type',
         'account_number',
         'analytical_account',
@@ -26,6 +25,8 @@ class ToolAccountingEntry extends Model
         'currency',
         'cost_center',
         'due_date',
+        'created_by',
+        'updated_by',
     ];
 
     protected function casts(): array

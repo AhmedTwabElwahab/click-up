@@ -168,7 +168,6 @@ class SpreadsheetService
      * Multi-Sheet (single/all) or Single-Sheet Styled (range) Box Audits Excel Export with live Diff formulas.
      */
     public function downloadBoxAuditReport(
-        int $workspaceId,
         string $exportType,
         ?string $date,
         ?string $fromDate,
@@ -177,12 +176,12 @@ class SpreadsheetService
     ): StreamedResponse {
         $spreadsheet = new Spreadsheet;
 
-        $branchIds = ToolCashierInput::where('workspace_id', $workspaceId)
+        $branchIds = ToolCashierInput::query()
             ->select('branch_id')
             ->distinct()
             ->pluck('branch_id')
             ->merge(
-                ToolCashierAudit::where('workspace_id', $workspaceId)
+                ToolCashierAudit::query()
                     ->select('branch_id')
                     ->distinct()
                     ->pluck('branch_id')
@@ -190,8 +189,7 @@ class SpreadsheetService
             ->unique()
             ->values();
 
-        $branchesById = ToolBranch::where('workspace_id', $workspaceId)
-            ->whereIn('id', $branchIds)
+        $branchesById = ToolBranch::whereIn('id', $branchIds)
             ->get()
             ->keyBy('id');
 
@@ -210,7 +208,7 @@ class SpreadsheetService
                 $sheet->getStyle("A{$startRow}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('4B5563');
                 $startRow++;
 
-                $rowsWritten = $this->populateBranchAuditGrid($sheet, $workspaceId, (int) $branchId, $startRow, null, $fromDate, $toDate, true);
+                $rowsWritten = $this->populateBranchAuditGrid($sheet, (int) $branchId, $startRow, null, $fromDate, $toDate, true);
                 $startRow += max($rowsWritten, 3) + 2;
             }
 
@@ -233,7 +231,7 @@ class SpreadsheetService
             $sheet->setRightToLeft(true);
             $rawTitle = $branchesById[$branchId]->name ?? "الفرع {$branchId}";
             $sheet->setTitle(mb_substr(preg_replace('/[\\\\\/?*\[\]:]/', '-', $rawTitle), 0, 31));
-            $this->populateBranchAuditGrid($sheet, $workspaceId, (int) $branchId, 1, $exportType === 'single' ? $date : null, null, null, false);
+            $this->populateBranchAuditGrid($sheet, (int) $branchId, 1, $exportType === 'single' ? $date : null, null, null, false);
         }
 
         return $this->streamXlsx($spreadsheet, $filename);
@@ -241,7 +239,6 @@ class SpreadsheetService
 
     private function populateBranchAuditGrid(
         \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet,
-        int $workspaceId,
         int $branchId,
         int $startRow,
         ?string $date,
@@ -249,14 +246,12 @@ class SpreadsheetService
         ?string $to,
         bool $styled,
     ): int {
-        $cashiers = ToolCashierInput::where('workspace_id', $workspaceId)
-            ->where('branch_id', $branchId)
+        $cashiers = ToolCashierInput::where('branch_id', $branchId)
             ->select('cashier_number')
             ->distinct()
             ->pluck('cashier_number')
             ->merge(
-                ToolCashierAudit::where('workspace_id', $workspaceId)
-                    ->where('branch_id', $branchId)
+                ToolCashierAudit::where('branch_id', $branchId)
                     ->select('cashier_number')
                     ->distinct()
                     ->pluck('cashier_number')
@@ -264,8 +259,7 @@ class SpreadsheetService
             ->unique()
             ->values();
 
-        $allDates = ToolCashierInput::where('workspace_id', $workspaceId)
-            ->where('branch_id', $branchId)
+        $allDates = ToolCashierInput::where('branch_id', $branchId)
             ->when($date, fn ($q) => $q->whereDate('input_date', $date))
             ->when($from && $to, fn ($q) => $q->whereBetween('input_date', [$from, $to]))
             ->select('input_date')
@@ -273,8 +267,7 @@ class SpreadsheetService
             ->pluck('input_date')
             ->map(fn ($d) => Carbon::parse($d)->format('Y-m-d'))
             ->merge(
-                ToolCashierAudit::where('workspace_id', $workspaceId)
-                    ->where('branch_id', $branchId)
+                ToolCashierAudit::where('branch_id', $branchId)
                     ->when($date, fn ($q) => $q->whereDate('audit_date', $date))
                     ->when($from && $to, fn ($q) => $q->whereBetween('audit_date', [$from, $to]))
                     ->select('audit_date')
@@ -314,8 +307,7 @@ class SpreadsheetService
                 }
             }
 
-            $inputs = ToolCashierInput::where('workspace_id', $workspaceId)
-                ->where('branch_id', $branchId)
+            $inputs = ToolCashierInput::where('branch_id', $branchId)
                 ->where('cashier_number', $cashierNumber)
                 ->when($date, fn ($q) => $q->whereDate('input_date', $date))
                 ->when($from && $to, fn ($q) => $q->whereBetween('input_date', [$from, $to]))
@@ -329,8 +321,7 @@ class SpreadsheetService
                 ->get()
                 ->keyBy(fn ($i) => Carbon::parse($i->input_date)->format('Y-m-d'));
 
-            $balances = ToolCashierAudit::where('workspace_id', $workspaceId)
-                ->where('branch_id', $branchId)
+            $balances = ToolCashierAudit::where('branch_id', $branchId)
                 ->where('cashier_number', $cashierNumber)
                 ->when($date, fn ($q) => $q->whereDate('audit_date', $date))
                 ->when($from && $to, fn ($q) => $q->whereBetween('audit_date', [$from, $to]))
@@ -386,17 +377,17 @@ class SpreadsheetService
     /**
      * Styled RTL Branch Metrics Excel Report (with optional single-date or date-range filter fixed).
      */
-    public function downloadBranchMetricsReport(int $workspaceId, ?string $date, string $filename): StreamedResponse
+    public function downloadBranchMetricsReport(?string $date, string $filename): StreamedResponse
     {
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setRightToLeft(true);
         $sheet->setTitle('مؤشرات الفروع');
 
-        $metrics = ToolMetric::where('workspace_id', $workspaceId)->orderBy('order')->orderBy('id')->get();
-        $branches = ToolBranch::where('workspace_id', $workspaceId)->orderBy('id')->get();
+        $metrics = ToolMetric::orderBy('order')->orderBy('id')->get();
+        $branches = ToolBranch::orderBy('id')->get();
 
-        $totalsByBranchMetric = ToolBranchMetric::where('workspace_id', $workspaceId)
+        $totalsByBranchMetric = ToolBranchMetric::query()
             ->when($date, fn ($q) => $q->whereDate('metric_date', $date))
             ->select('branch_id', 'metric_id', DB::raw('SUM(value) as total'))
             ->groupBy('branch_id', 'metric_id')

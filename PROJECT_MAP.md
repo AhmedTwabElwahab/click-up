@@ -1,7 +1,7 @@
 # PROJECT_MAP.md — ClickUp Core Clone (Modular Monolith)
 
 > **آخر تحديث:** 2026-12-04  
-> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking + Unified **Tools** Domain (6 أدوات تشغيلية ومحاسبية مرحّلة ومعزولة لكل Workspace).
+> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking (معزولة لكل Workspace عبر `BelongsToWorkspace`) + Unified **Tools** Domain (6 أدوات تشغيلية ومحاسبية **مشتركة عالمياً** بين جميع المستخدمين المسجلين مع تتبع `created_by`/`updated_by`).
 
 ---
 
@@ -47,8 +47,9 @@ app/
 │   │   ├── Policies/               # TimeEntryPolicy (Author or Admin/Owner ownership)
 │   │   ├── Events/                 # TimerStateChangedEvent
 │   │   └── Controllers/            # TimeEntryController
-│   └── Tools/                      # النطاق 5: مركز الأدوات المرحّلة (Financial & Retail Ops)
-│       ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (all BelongsToWorkspace)
+│   └── Tools/                      # النطاق 5: مركز الأدوات المشترك عالمياً (Global Financial & Retail Ops — auth only)
+│       ├── Traits/                 # TracksToolAuthor (auto created_by / updated_by attribution)
+│       ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (Global — NO BelongsToWorkspace)
 │       ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction
 │       ├── Services/               # SpreadsheetService (PhpSpreadsheet import/RTL Excel exports), ToolsViewContext
 │       └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController
@@ -130,21 +131,21 @@ resources/
 
 ### هـ- نطاق سجل النشاطات المشترك (Shared Audit Trail)
 15. **`activity_logs`**:
-    * `id`, `workspace_id` (FK), `user_id` (FK nullable nullOnDelete)
+    * `id`, `workspace_id` (FK nullable nullOnDelete — `NULL` لعمليات نطاق الأدوات المشترك عالمياً), `user_id` (FK nullable nullOnDelete)
     * `subject_type` (`Task` | `Space` | `Folder` | `TaskList` | `Comment` | `Attachment` | `TimeEntry` | `WorkspaceMember` | `ToolBranch` | `ToolCashierInput` | `ToolTransaction` | `ToolCashierAudit` | `ToolAccountingEntry` | `ToolBranchMetric`), `subject_id` (unsignedBigInteger), `subject_title` (string snapshot)
     * `event` (`created`, `status_changed`, `priority_changed`, `due_date_changed`, `assigned`, `unassigned`, `comment_added`, `proofing_pin_added`, `comment_resolved`, `comment_reopened`, `attachment_added`, `timer_started`, `timer_stopped`, `manual_time_logged`, `member_added`, `member_role_updated`, `member_removed`, `deleted`, `tool_seeded`, `tool_imported`, `tool_exported`)
     * `properties` (JSON nullable — `{"old": ..., "new": ...}`), `created_at` (timestamp). *(Indexes: `workspace_id, created_at`; `workspace_id, subject_type, subject_id`; `workspace_id, user_id, event`)*.
 
-### و- نطاق الأدوات الموحّد (`Tools` Domain — معزولة بـ `workspace_id` عبر `BelongsToWorkspace`)
-16. **`tool_branches`**: `id`, `workspace_id` (FK), `name`, `account_number`, `cost_center_id`, `timestamps`. *(Unique: `workspace_id, name`)*.
-17. **`tool_devices`**: `id`, `workspace_id` (FK), `branch_id` (FK -> tool_branches), `device_number`, `timestamps`. *(Unique: `workspace_id, device_number`)*.
-18. **`tool_cashier_users`**: `id`, `workspace_id` (FK), `branch_id` (FK -> tool_branches), `external_user_id`, `cashier_number`, `timestamps`. *(Unique: `workspace_id, external_user_id`)*.
-19. **`tool_transactions`**: `id`, `workspace_id` (FK), `branch_id` (FK), `device_id` (FK), `amount` (decimal 15,2), `transaction_date` (date), `timestamps`. *(Index: `workspace_id, transaction_date`)*.
-20. **`tool_cashier_inputs`**: `id`, `workspace_id` (FK), `branch_id` (FK), `cashier_number`, `cash_amount`, `return_amount`, `network_amount`, `bond_number`, `input_date` (date), `timestamps`. *(Index: `workspace_id, input_date`)*.
-21. **`tool_cashier_audits`**: `id`, `workspace_id` (FK), `branch_id` (FK), `external_user_id` (nullable), `cashier_number`, `balance`, `audit_date` (date), `timestamps`. *(Index: `workspace_id, audit_date`)*.
-22. **`tool_accounting_entries`**: `id`, `workspace_id` (FK), `entry_date`, `entry_type` (`network` | `cash`), `account_number`, `cost_center_id`, `debit_amount`, `credit_amount`, `description`, `reference`, `timestamps`.
-23. **`tool_metrics`**: `id`, `workspace_id` (FK), `name`, `timestamps`. *(Unique: `workspace_id, name`)*.
-24. **`tool_branch_metrics`**: `id`, `workspace_id` (FK), `branch_id` (FK), `metric_id` (FK), `value` (decimal 15,2), `metric_date` (date), `timestamps`. *(Unique: `workspace_id, branch_id, metric_id, metric_date`)*.
+### و- نطاق الأدوات الموحّد (`Tools` Domain — مشترك عالمياً لجميع المستخدمين + تتبع `created_by` / `updated_by`)
+16. **`tool_branches`**: `id`, `workspace_id` (nullable), `name`, `acc_number`, `cost_center`, `created_by` (FK nullable), `updated_by` (FK nullable), `timestamps`.
+17. **`tool_devices`**: `id`, `workspace_id` (nullable), `branch_id` (FK -> tool_branches), `device_number` (unique globally), `created_by`, `updated_by`, `timestamps`.
+18. **`tool_cashier_users`**: `id`, `workspace_id` (nullable), `branch_id` (FK -> tool_branches), `external_user_id` (unique globally), `cashier_number`, `created_by`, `updated_by`, `timestamps`.
+19. **`tool_transactions`**: `id`, `workspace_id` (nullable), `branch_id` (FK), `device_id` (FK), `amount` (decimal 12,2), `transaction_date` (date), `created_by`, `updated_by`, `timestamps`.
+20. **`tool_cashier_inputs`**: `id`, `workspace_id` (nullable), `branch_id` (FK), `cashier_number`, `cash_value`, `sales_return`, `network_value`, `bond_number`, `input_date` (date), `created_by`, `updated_by`, `timestamps`.
+21. **`tool_cashier_audits`**: `id`, `workspace_id` (nullable), `branch_id` (FK), `external_user_id` (nullable), `cashier_number`, `balance`, `audit_date` (date), `created_by`, `updated_by`, `timestamps`.
+22. **`tool_accounting_entries`**: `id`, `workspace_id` (nullable), `entry_type` (`network` | `cash`), `account_number`, `analytical_account`, `cost_center`, `debit_local`, `credit_local`, `currency`, `description`, `due_date`, `created_by`, `updated_by`, `timestamps`.
+23. **`tool_metrics`**: `id`, `workspace_id` (nullable), `key` (unique globally), `name`, `category`, `order`, `created_by`, `updated_by`, `timestamps`.
+24. **`tool_branch_metrics`**: `id`, `workspace_id` (nullable), `branch_id` (FK), `metric_id` (FK), `value` (decimal 14,2), `metric_date` (date), `created_by`, `updated_by`, `timestamps`. *(Unique: `branch_id, metric_id, metric_date`)*.
 
 ---
 
@@ -213,6 +214,10 @@ resources/
 ---
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
+
+- [x] **Remove Workspace Isolation from `Tools` Domain (Global Team Sharing + Author Attribution):** إزالة `BelongsToWorkspace` و`workspace_id` من جميع موديلات نطاق `Tools` التسعة واستبدالها بـ Trait `TracksToolAuthor` (`created_by`/`updated_by` + علاقات `creator`/`updater`) + ترحيل غير مدمّر (`2026_01_01_000011_make_tools_global_and_track_authors.php`) لجعل `workspace_id` قابلاً للقيمة `NULL` في جداول `tool_*` و`activity_logs` وتحويل قيود التفرد إلى عالمية (`device_number`, `external_user_id`, `key`, `branch_id+metric_id+metric_date`) + دعم `workspaceId: ?int` في `ActivityRecorder` + نقل جميع مسارات `/tools/*` إلى `middleware(['auth'])` وإزالة كافة فلاتر `workspace_id` من المتحكمات والـ Actions و`SpreadsheetService` و`BeetDbJsonSeeder` مع إبقاء `Tasks` و`Hierarchy` و`Convert to Task` معزولة بالكامل بـ `BelongsToWorkspace` + عرض شارة/أفاتار المُدخِل والمُعدِّل في واجهات `resources/views/tools/*` + التحقق بـ TDD (44/44 اختبار مُنفّذ ناجح — 607 assertion + تطبيق Migration على MySQL الحي + بناء Vite بـ `app.js` حجم `55.60 kB`).
+
+- [x] **Hosting Readiness & Release Packaging (Shared Hosting / Hostinger / cPanel):** تفعيل `trustProxies(at: '*')` في `bootstrap/app.php` وتفعيل `Schema::defaultStringLength(191)` وإجبار HTTPS في الإنتاج داخل `AppServiceProvider` + منع تعبئة/تسريب `admin@clickup.local` في واجهة الدخول خارج بيئة `local` + تقوية `public/.htaccess` (منع dotfiles + Gzip + تخزين مؤقت `immutable` لأصول Vite) + إضافة قوالب النشر (`.env.production.example`, `deploy/shared-hosting-root.htaccess`, دليل `deploy/production-checklist.md`) + أتمتة بناء حزمة الإنتاج النظيفة (`deploy/build-release-zip.ps1` → `deploy/clickup-core-release.zip` بحزم `--no-dev` و`public/build` الجاهزة وخالية من `node_modules` و`.env` وملفات التطوير) + التحقق بـ TDD في `ProductionHardeningTest` (44/44 اختبار مُنفّذ ناجح — 592 assertion).
 
 - [x] **Beet DB JSON Snapshot Seeder (`u260370518_beet_db.json`):** بناء `ImportBeetJsonSnapshotAction` و`Database\Seeders\BeetDbJsonSeeder` (`php artisan db:seed --class=BeetDbJsonSeeder`) لاستيراد نسخة قاعدة البيانات الإنتاجية (`15` فرعاً شاملة `توفير 22`، `47` جهازاً بعد إزالة التكرار وربط كافة المعرّفات القديمة، `29` كاشيراً، `5` مؤشرات، `12,664` حركة شبكة، `6,675` إدخال كاشير مع تنظيف `bond_number`، و`575` قيداً محاسبياً `92 cash + 483 network`) بإدراج مجمّع `250 row/chunk` داخل Transaction وبعزل صارم لكل مساحة عمل (`workspace_id`) وقابلية إعادة التشغيل دون تكرار (`Idempotent`) مع تسجيل `Log::info/warning` و`ActivityRecorder` (`defer()`) + التحقق بـ TDD في `BeetDbJsonSeederTest` (45/45 اختبار ناجح — 603 assertion).
 

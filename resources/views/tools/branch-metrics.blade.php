@@ -9,6 +9,7 @@
         branches: @js($branches),
         metrics: @js($metrics),
         totalsMap: @js($totalsMap),
+        latestAuthors: @js($latestAuthors ?? []),
         formDate: '{{ $filterDate ?: now()->format('Y-m-d') }}',
         selectedBranchId: {{ $branches[0]->id ?? 'null' }},
         values: {},
@@ -111,7 +112,15 @@
                 <tbody class="divide-y divide-[#E2E8F0]">
                     <template x-for="b in branches" :key="'row-' + b.id">
                         <tr class="hover:bg-slate-50">
-                            <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap" x-text="b.name"></td>
+                            <td class="px-4 py-3 whitespace-nowrap">
+                                <div class="font-semibold text-slate-900" x-text="b.name"></div>
+                                <template x-if="latestAuthors[b.id]">
+                                    <div class="mt-0.5 inline-flex items-center gap-1 text-[10.5px] text-slate-500">
+                                        <span class="w-3.5 h-3.5 rounded-full bg-indigo-100 text-[#4F46E5] text-[8.5px] font-bold inline-flex items-center justify-center" x-text="initials(latestAuthors[b.id])"></span>
+                                        <span x-text="latestAuthors[b.id]"></span>
+                                    </div>
+                                </template>
+                            </td>
                             <template x-for="m in metrics" :key="`cell-${b.id}-${m.id}`">
                                 <td class="px-4 py-3 text-right tabular-nums text-slate-700" x-text="formatMoney(metricTotal(b.id, m.id))"></td>
                             </template>

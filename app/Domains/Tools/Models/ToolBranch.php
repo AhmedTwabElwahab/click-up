@@ -2,21 +2,22 @@
 
 namespace App\Domains\Tools\Models;
 
-use App\Shared\Traits\BelongsToWorkspace;
+use App\Domains\Tools\Traits\TracksToolAuthor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ToolBranch extends Model
 {
-    use BelongsToWorkspace;
+    use TracksToolAuthor;
 
     protected $table = 'tool_branches';
 
     protected $fillable = [
-        'workspace_id',
         'name',
         'cost_center',
         'acc_number',
+        'created_by',
+        'updated_by',
     ];
 
     public function devices(): HasMany

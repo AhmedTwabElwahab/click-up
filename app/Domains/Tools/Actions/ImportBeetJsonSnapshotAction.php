@@ -18,7 +18,7 @@ class ImportBeetJsonSnapshotAction
 
     /**
      * Idempotently import a phpMyAdmin JSON export (`u260370518_beet_db.json`) into the
-     * tenant-isolated `tool_*` tables for a specific workspace.
+     * globally shared `tool_*` tables.
      *
      * @return array{
      *     branches: int,
@@ -36,20 +36,20 @@ class ImportBeetJsonSnapshotAction
      * }
      */
     public function execute(
-        int $workspaceId,
         ?string $jsonPath = null,
         bool $replaceExisting = false,
+        ?int $actorId = null,
     ): array {
         $resolvedPath = $jsonPath ?: base_path('u260370518_beet_db.json');
         $tables = $this->loadTables($resolvedPath);
         $startedAt = microtime(true);
         $now = now()->toDateTimeString();
 
-        $summary = DB::transaction(function () use ($workspaceId, $tables, $replaceExisting, $now): array {
+        $summary = DB::transaction(function () use ($tables, $replaceExisting, $actorId, $now): array {
             $skippedOrphans = 0;
             $skippedTables = [];
 
-            // 1. Branches (idempotent by workspace_id + acc_number)
+            // 1. Branches (idempotent by acc_number)
             $branchIdMap = [];
             $branchesCreated = 0;
             foreach ($tables['branches'] ?? [] as $row) {
@@ -61,11 +61,13 @@ class ImportBeetJsonSnapshotAction
                     continue;
                 }
 
-                $branch = ToolBranch::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'acc_number' => $accNumber],
+                $branch = ToolBranch::firstOrCreate(
+                    ['acc_number' => $accNumber],
                     [
                         'name' => $name,
                         'cost_center' => trim((string) ($row['cost_center'] ?? '')),
+                        'created_by' => $actorId,
+                        'updated_by' => $actorId,
                     ],
                 );
                 if ($branch->wasRecentlyCreated) {
@@ -77,7 +79,7 @@ class ImportBeetJsonSnapshotAction
                 }
             }
 
-            // 2. POS Devices (deduplicate duplicate legacy device_number rows while mapping ALL legacy IDs)
+            // 2. POS Devices (deduplicate legacy duplicate device_number rows while mapping ALL legacy IDs)
             $deviceIdMap = [];
             $devicesCreated = 0;
             foreach ($tables['devices'] ?? [] as $row) {
@@ -89,9 +91,13 @@ class ImportBeetJsonSnapshotAction
                     continue;
                 }
 
-                $device = ToolDevice::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'device_number' => $deviceNumber],
-                    ['branch_id' => $branchIdMap[$legacyBranchId]],
+                $device = ToolDevice::firstOrCreate(
+                    ['device_number' => $deviceNumber],
+                    [
+                        'branch_id' => $branchIdMap[$legacyBranchId],
+                        'created_by' => $actorId,
+                        'updated_by' => $actorId,
+                    ],
                 );
                 if ($device->wasRecentlyCreated) {
                     $devicesCreated++;
@@ -102,7 +108,7 @@ class ImportBeetJsonSnapshotAction
                 }
             }
 
-            // 3. Cashier Users (idempotent by workspace_id + external_user_id)
+            // 3. Cashier Users (idempotent by external_user_id)
             $cashiersCreated = 0;
             foreach ($tables['cashier_users'] ?? [] as $row) {
                 $legacyBranchId = (string) ($row['branch_id'] ?? '');
@@ -113,11 +119,13 @@ class ImportBeetJsonSnapshotAction
                     continue;
                 }
 
-                $cashier = ToolCashierUser::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'external_user_id' => $externalUserId],
+                $cashier = ToolCashierUser::firstOrCreate(
+                    ['external_user_id' => $externalUserId],
                     [
                         'branch_id' => $branchIdMap[$legacyBranchId],
                         'cashier_number' => trim((string) ($row['cashier_number'] ?? '')),
+                        'created_by' => $actorId,
+                        'updated_by' => $actorId,
                     ],
                 );
                 if ($cashier->wasRecentlyCreated) {
@@ -125,7 +133,7 @@ class ImportBeetJsonSnapshotAction
                 }
             }
 
-            // 4. Metrics (idempotent by workspace_id + key)
+            // 4. Metrics (idempotent by key)
             $metricIdMap = [];
             $metricsCreated = 0;
             foreach ($tables['metrics'] ?? [] as $row) {
@@ -136,12 +144,14 @@ class ImportBeetJsonSnapshotAction
                     continue;
                 }
 
-                $metric = ToolMetric::withoutGlobalScope('workspace')->firstOrCreate(
-                    ['workspace_id' => $workspaceId, 'key' => $key],
+                $metric = ToolMetric::firstOrCreate(
+                    ['key' => $key],
                     [
                         'name' => trim((string) ($row['name'] ?? $key)),
                         'category' => isset($row['category']) ? trim((string) $row['category']) : null,
                         'order' => (int) ($row['order'] ?? 0),
+                        'created_by' => $actorId,
+                        'updated_by' => $actorId,
                     ],
                 );
                 if ($metric->wasRecentlyCreated) {
@@ -156,11 +166,10 @@ class ImportBeetJsonSnapshotAction
             // 5. Historical POS Transactions
             $transactionsCreated = $this->seedHistoricalTable(
                 table: 'tool_transactions',
-                workspaceId: $workspaceId,
                 replaceExisting: $replaceExisting,
                 sourceRows: $tables['transactions'] ?? [],
                 skippedTables: $skippedTables,
-                mapRow: function (array $row) use ($workspaceId, $branchIdMap, $deviceIdMap, $now, &$skippedOrphans): ?array {
+                mapRow: function (array $row) use ($branchIdMap, $deviceIdMap, $actorId, $now, &$skippedOrphans): ?array {
                     $legacyBranchId = (string) ($row['branch_id'] ?? '');
                     $legacyDeviceId = (string) ($row['device_id'] ?? '');
                     $date = trim((string) ($row['transaction_date'] ?? ''));
@@ -172,11 +181,12 @@ class ImportBeetJsonSnapshotAction
                     }
 
                     return [
-                        'workspace_id' => $workspaceId,
                         'branch_id' => $branchIdMap[$legacyBranchId],
                         'device_id' => $deviceIdMap[$legacyDeviceId],
                         'amount' => (float) ($row['amount'] ?? 0),
                         'transaction_date' => $date,
+                        'created_by' => $actorId,
+                        'updated_by' => $actorId,
                         'created_at' => $this->normalizeTimestamp($row['created_at'] ?? null, $now),
                         'updated_at' => $this->normalizeTimestamp($row['updated_at'] ?? null, $now),
                     ];
@@ -186,11 +196,10 @@ class ImportBeetJsonSnapshotAction
             // 6. Historical Cashier Inputs
             $cashierInputsCreated = $this->seedHistoricalTable(
                 table: 'tool_cashier_inputs',
-                workspaceId: $workspaceId,
                 replaceExisting: $replaceExisting,
                 sourceRows: $tables['cashier_inputs'] ?? [],
                 skippedTables: $skippedTables,
-                mapRow: function (array $row) use ($workspaceId, $branchIdMap, $now, &$skippedOrphans): ?array {
+                mapRow: function (array $row) use ($branchIdMap, $actorId, $now, &$skippedOrphans): ?array {
                     $legacyBranchId = (string) ($row['branch_id'] ?? '');
                     $date = trim((string) ($row['input_date'] ?? ''));
 
@@ -201,7 +210,6 @@ class ImportBeetJsonSnapshotAction
                     }
 
                     return [
-                        'workspace_id' => $workspaceId,
                         'branch_id' => $branchIdMap[$legacyBranchId],
                         'cashier_number' => trim((string) ($row['cashier_number'] ?? '')),
                         'cash_value' => (float) ($row['cash_value'] ?? 0),
@@ -209,6 +217,8 @@ class ImportBeetJsonSnapshotAction
                         'sales_return' => (float) ($row['sales_return'] ?? 0),
                         'bond_number' => $this->normalizeBondNumber($row['bond_number'] ?? null),
                         'input_date' => $date,
+                        'created_by' => $actorId,
+                        'updated_by' => $actorId,
                         'created_at' => $this->normalizeTimestamp($row['created_at'] ?? null, $now),
                         'updated_at' => $this->normalizeTimestamp($row['updated_at'] ?? null, $now),
                     ];
@@ -218,11 +228,10 @@ class ImportBeetJsonSnapshotAction
             // 7. Historical Cashier Audits (if present in export)
             $cashierAuditsCreated = $this->seedHistoricalTable(
                 table: 'tool_cashier_audits',
-                workspaceId: $workspaceId,
                 replaceExisting: $replaceExisting,
                 sourceRows: $tables['cashier_audits'] ?? [],
                 skippedTables: $skippedTables,
-                mapRow: function (array $row) use ($workspaceId, $branchIdMap, $now, &$skippedOrphans): ?array {
+                mapRow: function (array $row) use ($branchIdMap, $actorId, $now, &$skippedOrphans): ?array {
                     $legacyBranchId = (string) ($row['branch_id'] ?? '');
                     $date = trim((string) ($row['audit_date'] ?? ''));
 
@@ -235,12 +244,13 @@ class ImportBeetJsonSnapshotAction
                     $extUserId = $row['user_id'] ?? $row['external_user_id'] ?? null;
 
                     return [
-                        'workspace_id' => $workspaceId,
                         'branch_id' => $branchIdMap[$legacyBranchId],
                         'external_user_id' => is_numeric($extUserId) ? (int) $extUserId : null,
                         'cashier_number' => trim((string) ($row['cashier_number'] ?? '')),
                         'balance' => (float) ($row['balance'] ?? 0),
                         'audit_date' => $date,
+                        'created_by' => $actorId,
+                        'updated_by' => $actorId,
                         'created_at' => $this->normalizeTimestamp($row['created_at'] ?? null, $now),
                         'updated_at' => $this->normalizeTimestamp($row['updated_at'] ?? null, $now),
                     ];
@@ -249,30 +259,30 @@ class ImportBeetJsonSnapshotAction
 
             // 8. Accounting Entries — Cash (`cashier_entries`) & Network (`network_entries`)
             $cashEntriesCreated = $this->seedAccountingEntries(
-                workspaceId: $workspaceId,
                 entryType: ToolAccountingEntry::TYPE_CASH,
                 sourceRows: $tables['cashier_entries'] ?? [],
                 replaceExisting: $replaceExisting,
+                actorId: $actorId,
                 now: $now,
                 skippedTables: $skippedTables,
             );
 
             $networkEntriesCreated = $this->seedAccountingEntries(
-                workspaceId: $workspaceId,
                 entryType: ToolAccountingEntry::TYPE_NETWORK,
                 sourceRows: $tables['network_entries'] ?? [],
                 replaceExisting: $replaceExisting,
+                actorId: $actorId,
                 now: $now,
                 skippedTables: $skippedTables,
             );
 
             // 9. Branch Metrics (if present in export — idempotent upsert on composite unique key)
             $branchMetricsCreated = $this->seedBranchMetrics(
-                workspaceId: $workspaceId,
                 sourceRows: $tables['branch_metrics'] ?? [],
                 branchIdMap: $branchIdMap,
                 metricIdMap: $metricIdMap,
                 replaceExisting: $replaceExisting,
+                actorId: $actorId,
                 now: $now,
                 skippedOrphans: $skippedOrphans,
             );
@@ -295,8 +305,7 @@ class ImportBeetJsonSnapshotAction
 
         $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
-        Log::info('Beet JSON snapshot seeded into workspace.', array_merge($summary, [
-            'workspace_id' => $workspaceId,
+        Log::info('Global Beet JSON snapshot seeded.', array_merge($summary, [
             'source_file' => basename($resolvedPath),
             'replace_existing' => $replaceExisting,
             'elapsed_ms' => $elapsedMs,
@@ -304,19 +313,19 @@ class ImportBeetJsonSnapshotAction
 
         if ($summary['skipped_orphans'] > 0) {
             Log::warning('Skipped orphaned records while importing Beet JSON snapshot.', [
-                'workspace_id' => $workspaceId,
                 'source_file' => basename($resolvedPath),
                 'skipped_orphans' => $summary['skipped_orphans'],
             ]);
         }
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolDirectory',
-            subjectId: $workspaceId,
+            subjectId: 0,
             subjectTitle: 'JSON Snapshot: '.basename($resolvedPath),
             event: 'tool_seeded',
             properties: $summary,
+            userId: $actorId,
         );
 
         return $summary;
@@ -358,7 +367,6 @@ class ImportBeetJsonSnapshotAction
      */
     private function seedHistoricalTable(
         string $table,
-        int $workspaceId,
         bool $replaceExisting,
         array $sourceRows,
         array &$skippedTables,
@@ -369,8 +377,8 @@ class ImportBeetJsonSnapshotAction
         }
 
         if ($replaceExisting) {
-            DB::table($table)->where('workspace_id', $workspaceId)->delete();
-        } elseif (DB::table($table)->where('workspace_id', $workspaceId)->exists()) {
+            DB::table($table)->delete();
+        } elseif (DB::table($table)->exists()) {
             $skippedTables[] = $table;
 
             return 0;
@@ -406,10 +414,10 @@ class ImportBeetJsonSnapshotAction
      * @param  array<int, string>  $skippedTables
      */
     private function seedAccountingEntries(
-        int $workspaceId,
         string $entryType,
         array $sourceRows,
         bool $replaceExisting,
+        ?int $actorId,
         string $now,
         array &$skippedTables,
     ): int {
@@ -417,9 +425,7 @@ class ImportBeetJsonSnapshotAction
             return 0;
         }
 
-        $query = DB::table('tool_accounting_entries')
-            ->where('workspace_id', $workspaceId)
-            ->where('entry_type', $entryType);
+        $query = DB::table('tool_accounting_entries')->where('entry_type', $entryType);
 
         if ($replaceExisting) {
             $query->delete();
@@ -434,7 +440,6 @@ class ImportBeetJsonSnapshotAction
 
         foreach ($sourceRows as $row) {
             $batch[] = [
-                'workspace_id' => $workspaceId,
                 'entry_type' => $entryType,
                 'account_number' => trim((string) ($row['account_number'] ?? '')),
                 'analytical_account' => isset($row['analytical_account']) ? trim((string) $row['analytical_account']) : null,
@@ -444,6 +449,8 @@ class ImportBeetJsonSnapshotAction
                 'currency' => trim((string) ($row['currency'] ?? 'SAR')) ?: 'SAR',
                 'cost_center' => isset($row['cost_center']) ? trim((string) $row['cost_center']) : null,
                 'due_date' => ! empty($row['due_date']) ? trim((string) $row['due_date']) : null,
+                'created_by' => $actorId,
+                'updated_by' => $actorId,
                 'created_at' => $this->normalizeTimestamp($row['created_at'] ?? null, $now),
                 'updated_at' => $this->normalizeTimestamp($row['updated_at'] ?? null, $now),
             ];
@@ -469,11 +476,11 @@ class ImportBeetJsonSnapshotAction
      * @param  array<string, int>  $metricIdMap
      */
     private function seedBranchMetrics(
-        int $workspaceId,
         array $sourceRows,
         array $branchIdMap,
         array $metricIdMap,
         bool $replaceExisting,
+        ?int $actorId,
         string $now,
         int &$skippedOrphans,
     ): int {
@@ -482,10 +489,10 @@ class ImportBeetJsonSnapshotAction
         }
 
         if ($replaceExisting) {
-            DB::table('tool_branch_metrics')->where('workspace_id', $workspaceId)->delete();
+            DB::table('tool_branch_metrics')->delete();
         }
 
-        $beforeCount = DB::table('tool_branch_metrics')->where('workspace_id', $workspaceId)->count();
+        $beforeCount = DB::table('tool_branch_metrics')->count();
         $batch = [];
 
         foreach ($sourceRows as $row) {
@@ -500,11 +507,12 @@ class ImportBeetJsonSnapshotAction
             }
 
             $batch[] = [
-                'workspace_id' => $workspaceId,
                 'branch_id' => $branchIdMap[$legacyBranchId],
                 'metric_id' => $metricIdMap[$legacyMetricId],
                 'metric_date' => $date,
                 'value' => (float) ($row['value'] ?? 0),
+                'created_by' => $actorId,
+                'updated_by' => $actorId,
                 'created_at' => $this->normalizeTimestamp($row['created_at'] ?? null, $now),
                 'updated_at' => $this->normalizeTimestamp($row['updated_at'] ?? null, $now),
             ];
@@ -512,8 +520,8 @@ class ImportBeetJsonSnapshotAction
             if (count($batch) >= self::INSERT_CHUNK_SIZE) {
                 DB::table('tool_branch_metrics')->upsert(
                     $batch,
-                    ['workspace_id', 'branch_id', 'metric_id', 'metric_date'],
-                    ['value', 'updated_at'],
+                    ['branch_id', 'metric_id', 'metric_date'],
+                    ['value', 'updated_by', 'updated_at'],
                 );
                 $batch = [];
             }
@@ -522,12 +530,12 @@ class ImportBeetJsonSnapshotAction
         if ($batch !== []) {
             DB::table('tool_branch_metrics')->upsert(
                 $batch,
-                ['workspace_id', 'branch_id', 'metric_id', 'metric_date'],
-                ['value', 'updated_at'],
+                ['branch_id', 'metric_id', 'metric_date'],
+                ['value', 'updated_by', 'updated_at'],
             );
         }
 
-        $afterCount = DB::table('tool_branch_metrics')->where('workspace_id', $workspaceId)->count();
+        $afterCount = DB::table('tool_branch_metrics')->count();
 
         return max(0, $afterCount - $beforeCount);
     }

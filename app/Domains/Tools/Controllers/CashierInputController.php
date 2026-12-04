@@ -23,7 +23,7 @@ class CashierInputController extends Controller
 
         $branches = ToolBranch::orderBy('id')->get(['id', 'name', 'cost_center', 'acc_number']);
 
-        $inputs = ToolCashierInput::with('branch:id,name')
+        $inputs = ToolCashierInput::with(['branch:id,name', 'creator:id,name', 'updater:id,name'])
             ->when($filterDate, fn ($q) => $q->whereDate('input_date', $filterDate))
             ->latest('input_date')
             ->latest('id')
@@ -39,16 +39,10 @@ class CashierInputController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-
         $data = $request->validate([
             'input_date' => ['required', 'date'],
             'rows' => ['required', 'array', 'min:1'],
-            'rows.*.branch_id' => [
-                'required',
-                'integer',
-                Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId),
-            ],
+            'rows.*.branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
             'rows.*.cashier_number' => ['required', 'string', 'max:50'],
             'rows.*.cash_value' => ['nullable', 'numeric', 'min:0'],
             'rows.*.network_value' => ['nullable', 'numeric', 'min:0'],
@@ -56,7 +50,7 @@ class CashierInputController extends Controller
             'rows.*.bond_number' => ['nullable', 'string', 'max:64'],
         ]);
 
-        $created = DB::transaction(function () use ($data, $workspaceId): array {
+        $created = DB::transaction(function () use ($data): array {
             $records = [];
             foreach ($data['rows'] as $row) {
                 $cashierNumber = trim((string) $row['cashier_number']);
@@ -65,7 +59,6 @@ class CashierInputController extends Controller
                 }
 
                 $records[] = ToolCashierInput::create([
-                    'workspace_id' => $workspaceId,
                     'branch_id' => (int) $row['branch_id'],
                     'cashier_number' => $cashierNumber,
                     'cash_value' => (float) ($row['cash_value'] ?? 0),
@@ -73,20 +66,20 @@ class CashierInputController extends Controller
                     'sales_return' => (float) ($row['sales_return'] ?? 0),
                     'bond_number' => isset($row['bond_number']) && trim((string) $row['bond_number']) !== '' ? trim((string) $row['bond_number']) : null,
                     'input_date' => $data['input_date'],
-                ])->load('branch:id,name');
+                ])->load(['branch:id,name', 'creator:id,name', 'updater:id,name']);
             }
 
             return $records;
         });
 
-        Log::info('Bulk cashier inputs saved.', [
-            'workspace_id' => $workspaceId,
+        Log::info('Bulk global cashier inputs saved.', [
+            'user_id' => $request->user()?->id,
             'input_date' => $data['input_date'],
             'created_count' => count($created),
         ]);
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolCashierInput',
             subjectId: $created[0]->id ?? 0,
             subjectTitle: count($created)." cashier inputs ({$data['input_date']})",
@@ -102,15 +95,9 @@ class CashierInputController extends Controller
 
     public function update(Request $request, ToolCashierInput $cashierInput): JsonResponse
     {
-        $workspaceId = (int) session('current_workspace_id');
-
         $data = $request->validate([
             'input_date' => ['required', 'date'],
-            'branch_id' => [
-                'required',
-                'integer',
-                Rule::exists('tool_branches', 'id')->where('workspace_id', $workspaceId),
-            ],
+            'branch_id' => ['required', 'integer', Rule::exists('tool_branches', 'id')],
             'cashier_number' => ['required', 'string', 'max:50'],
             'cash_value' => ['required', 'numeric', 'min:0'],
             'network_value' => ['required', 'numeric', 'min:0'],
@@ -121,7 +108,7 @@ class CashierInputController extends Controller
         $cashierInput->update($data);
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolCashierInput',
             subjectId: $cashierInput->id,
             subjectTitle: "Cashier {$cashierInput->cashier_number} ({$cashierInput->input_date?->format('Y-m-d')})",
@@ -129,19 +116,18 @@ class CashierInputController extends Controller
         );
 
         return response()->json([
-            'input' => $cashierInput->fresh('branch:id,name'),
+            'input' => $cashierInput->fresh(['branch:id,name', 'creator:id,name', 'updater:id,name']),
         ]);
     }
 
     public function destroy(ToolCashierInput $cashierInput): JsonResponse
     {
-        $workspaceId = (int) $cashierInput->workspace_id;
         $label = "Cashier {$cashierInput->cashier_number}";
         $id = $cashierInput->id;
         $cashierInput->delete();
 
         ActivityRecorder::record(
-            workspaceId: $workspaceId,
+            workspaceId: null,
             subjectType: 'ToolCashierInput',
             subjectId: $id,
             subjectTitle: $label,

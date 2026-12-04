@@ -1,0 +1,24 @@
+# ==============================================================================
+# Shared Hosting Root .htaccess (ONLY use if you CANNOT set DocumentRoot=public)
+# Copy this file as `.htaccess` in `public_html/` when the whole Laravel project
+# is uploaded directly inside `public_html/`.
+# Do NOT copy this into the root if your host already points DocumentRoot to `public/`.
+# ==============================================================================
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # 1. Block direct HTTP access to sensitive files and internal directories
+    RewriteRule ^\. - [F,L]
+    RewriteRule ^(app|bootstrap|config|database|deploy|resources|routes|storage|tests|vendor)/ - [F,L]
+    RewriteRule ^(artisan|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js|tailwind\.config\.js|postcss\.config\.js|PROJECT_MAP\.md|README\.md|.*\.sql|.*\.json)$ - [F,L]
+
+    # 2. Enforce HTTPS on production (works behind Cloudflare / Hostinger reverse proxy)
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # 3. Route all web traffic cleanly into public/
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

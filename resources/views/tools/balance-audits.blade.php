@@ -159,7 +159,18 @@
                     </template>
                     <template x-if="editingId !== a.id">
                         <div class="flex flex-col md:grid md:grid-cols-12 gap-1.5 md:gap-3 md:items-center">
-                            <div class="md:col-span-2 tabular-nums text-slate-500" x-text="String(a.audit_date || '').slice(0, 10)"></div>
+                            <div class="md:col-span-2">
+                                <div class="tabular-nums text-slate-500" x-text="String(a.audit_date || '').slice(0, 10)"></div>
+                                <template x-if="a.creator?.name">
+                                    <div class="mt-0.5 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                                        <span class="w-4 h-4 rounded-full bg-indigo-100 text-[#4F46E5] text-[9px] font-bold inline-flex items-center justify-center shrink-0" x-text="initials(a.creator.name)"></span>
+                                        <span class="truncate max-w-[120px]" x-text="a.creator.name"></span>
+                                        <template x-if="a.updater?.id && a.updater.id !== a.creator.id">
+                                            <span class="text-slate-400" x-text="`· edited by ${a.updater.name}`"></span>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
                             <div class="md:col-span-3 font-semibold text-slate-900" x-text="a.branch?.name || ('#' + a.branch_id)"></div>
                             <div class="md:col-span-2 text-slate-600" x-text="`#${a.cashier_number}${a.external_user_id ? ' (UID ' + a.external_user_id + ')' : ''}`"></div>
                             <div class="md:col-span-2 md:text-right font-semibold tabular-nums text-slate-900" x-text="formatMoney(a.balance)"></div>

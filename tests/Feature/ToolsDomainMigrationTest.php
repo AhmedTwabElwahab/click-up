@@ -90,9 +90,7 @@ class ToolsDomainMigrationTest extends TestCase
             ->assertJsonPath('seeded.branches', 14)
             ->assertJsonPath('seeded.metrics', 5);
 
-        $branch = ToolBranch::withoutGlobalScope('workspace')
-            ->where('workspace_id', $workspace->id)
-            ->where('acc_number', '1111010010') // توفير 8
+        $branch = ToolBranch::where('acc_number', '1111010010') // توفير 8
             ->firstOrFail();
 
         // 2. Import POS Transactions CSV matched automatically to Device 81096203 (Branch 8)
@@ -103,12 +101,13 @@ class ToolsDomainMigrationTest extends TestCase
             ->postJson('/tools/transaction-import', ['file' => $txFile])
             ->assertCreated()
             ->assertJsonPath('imported_count', 1)
-            ->assertJsonPath('unmatched_devices.0', '99999999');
+            ->assertJsonPath('unmatched_devices.0', '99999999')
+            ->assertJsonPath('transactions.0.creator.name', 'Ahmed Architect');
 
         $this->assertDatabaseHas('tool_transactions', [
-            'workspace_id' => $workspace->id,
             'branch_id' => $branch->id,
             'amount' => 1500.00,
+            'created_by' => $user->id,
         ]);
 
         // 3. Bulk store Cashier Inputs (Cash 800, Network 1400, Return 50, Bond 77)
@@ -127,7 +126,8 @@ class ToolsDomainMigrationTest extends TestCase
                 ],
             ])
             ->assertCreated()
-            ->assertJsonPath('created_count', 1);
+            ->assertJsonPath('created_count', 1)
+            ->assertJsonPath('inputs.0.creator.name', 'Ahmed Architect');
 
         // 4. Import Balance Audit CSV for external_user_id 203 (Branch 8, Cashier 16) with balance 2300 (diff = +50)
         $balCsv = "user_id,balance,date\n203,2300.00,2026-12-04\n";
@@ -136,7 +136,8 @@ class ToolsDomainMigrationTest extends TestCase
         $this->actingAs($user)
             ->postJson('/tools/balance-audits/import', ['file' => $balFile])
             ->assertCreated()
-            ->assertJsonPath('imported_count', 1);
+            ->assertJsonPath('imported_count', 1)
+            ->assertJsonPath('audits.0.creator.name', 'Ahmed Architect');
 
         // 5. Export Network Accounting Entries -> generates 3 rows (debit 1500, credit 1400, diff credit 100 on 3221010004)
         $netRes = $this->actingAs($user)
@@ -148,7 +149,6 @@ class ToolsDomainMigrationTest extends TestCase
         );
 
         $this->assertDatabaseHas('tool_accounting_entries', [
-            'workspace_id' => $workspace->id,
             'entry_type' => ToolAccountingEntry::TYPE_NETWORK,
             'account_number' => '3221010004',
             'credit_local' => 100.00,
@@ -159,9 +159,7 @@ class ToolsDomainMigrationTest extends TestCase
             ->post('/tools/accounting-exports/cash', ['date' => '2026-12-04'])
             ->assertOk();
 
-        $cashEntry = ToolAccountingEntry::withoutGlobalScope('workspace')
-            ->where('workspace_id', $workspace->id)
-            ->where('entry_type', ToolAccountingEntry::TYPE_CASH)
+        $cashEntry = ToolAccountingEntry::where('entry_type', ToolAccountingEntry::TYPE_CASH)
             ->where('account_number', $branch->acc_number)
             ->firstOrFail();
         $this->assertStringContainsString('77', $cashEntry->description);
@@ -209,55 +207,94 @@ class ToolsDomainMigrationTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('task.title', 'مراجعة فرق صندوق كاشير 16 — توفير 8 (+50.00)');
 
-        // Deferred activity logs recorded with zero queue jobs
+        // Deferred global tool activity logs recorded with nullable workspace_id and zero queue jobs
         $this->assertDatabaseCount('jobs', 0);
         $this->assertDatabaseHas('activity_logs', [
-            'workspace_id' => $workspace->id,
+            'workspace_id' => null,
+            'user_id' => $user->id,
             'event' => 'tool_exported',
         ]);
     }
 
-    public function test_all_tools_models_and_endpoints_enforce_strict_workspace_isolation(): void
+    public function test_tools_data_is_globally_shared_across_all_authenticated_users_while_tasks_stay_isolated(): void
     {
-        [$wsA, $userA] = $this->bootstrapWorkspace('tools-iso-a');
-        [$wsB, $userB] = $this->bootstrapWorkspace('tools-iso-b');
+        [$wsA, $userA, $listA] = $this->bootstrapWorkspace('tools-shared-a');
+        [$wsB, $userB] = $this->bootstrapWorkspace('tools-shared-b');
+        $userNoWorkspace = User::factory()->create(['name' => 'Standalone Analyst']);
 
-        app(SeedWorkspaceToolsDefaultsAction::class)->execute($wsA->id);
+        // User A seeds defaults and creates shared records in Tools
+        $this->actingAs($userA)
+            ->postJson('/tools/branch-directory/seed-defaults')
+            ->assertOk();
 
-        $branchA = ToolBranch::withoutGlobalScope('workspace')->where('workspace_id', $wsA->id)->firstOrFail();
-        $inputA = ToolCashierInput::withoutGlobalScope('workspace')->create([
-            'workspace_id' => $wsA->id,
-            'branch_id' => $branchA->id,
-            'cashier_number' => '10',
-            'cash_value' => 500,
-            'network_value' => 300,
-            'sales_return' => 0,
-            'input_date' => '2026-12-04',
+        $branch = ToolBranch::firstOrFail();
+
+        $createdRes = $this->actingAs($userA)
+            ->postJson('/tools/cashier-inputs', [
+                'input_date' => '2026-12-04',
+                'rows' => [[
+                    'branch_id' => $branch->id,
+                    'cashier_number' => '10',
+                    'cash_value' => 500,
+                    'network_value' => 300,
+                    'sales_return' => 0,
+                ]],
+            ])
+            ->assertCreated();
+        $inputId = $createdRes->json('inputs.0.id');
+
+        // User B (different workspace) immediately sees User A's branch & cashier input + creator attribution
+        $this->actingAs($userB)
+            ->get('/tools/cashier-inputs')
+            ->assertOk()
+            ->assertSee($userA->name)
+            ->assertViewHas('initialInputs', fn ($inputs) => $inputs->contains(fn ($i) => $i->id === $inputId && $i->branch?->name === $branch->name && $i->creator?->id === $userA->id));
+
+        // User C (no workspace at all) can also access /tools/* seamlessly via auth-only middleware
+        $this->actingAs($userNoWorkspace)
+            ->get('/tools')
+            ->assertOk()
+            ->assertSee('Workspace Tools');
+
+        $this->actingAs($userNoWorkspace)
+            ->get('/tools/branch-directory')
+            ->assertOk()
+            ->assertViewHas('initialBranches', fn ($branches) => $branches->contains('name', $branch->name));
+
+        // User B can update User A's shared cashier input — preserves created_by=User A and sets updated_by=User B
+        $this->actingAs($userB)
+            ->patchJson("/tools/cashier-inputs/{$inputId}", [
+                'input_date' => '2026-12-04',
+                'branch_id' => $branch->id,
+                'cashier_number' => '10',
+                'cash_value' => 650,
+                'network_value' => 300,
+                'sales_return' => 0,
+            ])
+            ->assertOk()
+            ->assertJsonPath('input.creator.id', $userA->id)
+            ->assertJsonPath('input.updater.id', $userB->id);
+
+        $this->assertDatabaseHas('tool_cashier_inputs', [
+            'id' => $inputId,
+            'created_by' => $userA->id,
+            'updated_by' => $userB->id,
+            'cash_value' => 650,
         ]);
-        $auditA = ToolCashierAudit::withoutGlobalScope('workspace')->create([
-            'workspace_id' => $wsA->id,
-            'branch_id' => $branchA->id,
-            'cashier_number' => '10',
-            'balance' => 850,
-            'audit_date' => '2026-12-04',
-        ]);
 
-        // User B cannot view, update, or delete Workspace A's tool records -> 404 via BelongsToWorkspace
-        $this->actingAs($userB)->deleteJson("/tools/cashier-inputs/{$inputA->id}")->assertNotFound();
-        $this->actingAs($userB)->deleteJson("/tools/branch-directory/branches/{$branchA->id}")->assertNotFound();
-        $this->actingAs($userB)->deleteJson("/tools/balance-audits/{$auditA->id}")->assertNotFound();
+        // User B can also delete the shared record
+        $this->actingAs($userB)
+            ->deleteJson("/tools/cashier-inputs/{$inputId}")
+            ->assertOk()
+            ->assertJsonPath('deleted', true);
 
-        // Reset accounting entries in Workspace B does NOT touch Workspace A
-        ToolAccountingEntry::withoutGlobalScope('workspace')->create([
-            'workspace_id' => $wsA->id,
-            'entry_type' => ToolAccountingEntry::TYPE_NETWORK,
-            'account_number' => '1112010002',
-            'debit_local' => 100,
-            'credit_local' => 0,
-            'due_date' => '2026-12-04',
-        ]);
+        // Meanwhile, Tasks & Hierarchy MUST remain strictly isolated per workspace
+        $this->actingAs($userB)
+            ->getJson("/lists/{$listA->id}/projection")
+            ->assertNotFound();
 
-        $this->actingAs($userB)->postJson('/tools/accounting-exports/reset')->assertOk();
-        $this->assertDatabaseHas('tool_accounting_entries', ['workspace_id' => $wsA->id]);
+        $this->actingAs($userNoWorkspace)
+            ->get('/')
+            ->assertForbidden();
     }
 }

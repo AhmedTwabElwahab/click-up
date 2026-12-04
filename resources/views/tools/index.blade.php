@@ -8,7 +8,7 @@
         <div>
             <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Workspace Tools · مركز الأدوات</h1>
             <p class="text-13 text-slate-500 mt-1">
-                Unified retail accounting &amp; branch operations utilities — strictly isolated to <span class="font-medium text-slate-700">{{ $workspace['name'] }}</span>.
+                Unified retail accounting &amp; branch operations utilities — <span class="font-medium text-emerald-700">shared globally across all authenticated team members</span>.
             </p>
         </div>
 

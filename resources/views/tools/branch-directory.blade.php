@@ -73,7 +73,7 @@
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
             <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Branch Directory · الفروع والأجهزة والكاشيرات</h1>
-            <p class="text-13 text-slate-500 mt-1">Manage workspace branches, POS terminal IDs, and cashier user mappings.</p>
+            <p class="text-13 text-slate-500 mt-1">Manage globally shared branches, POS terminal IDs, and cashier user mappings.</p>
         </div>
         <button type="button" @click="seedDefaults()" :disabled="seeding"
             class="min-h-[40px] sm:min-h-0 px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition"
@@ -99,9 +99,15 @@
         <div class="bg-white border border-[#E2E8F0] rounded-xl shadow-card divide-y divide-[#E2E8F0]">
             <template x-for="b in branches" :key="b.id">
                 <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div>
+                    <div class="flex flex-wrap items-center gap-2">
                         <span class="font-semibold text-slate-900" x-text="b.name"></span>
-                        <span class="ml-2 text-slate-400 font-mono" x-text="`CC ${b.cost_center} · Acc ${b.acc_number}`"></span>
+                        <span class="text-slate-400 font-mono" x-text="`CC ${b.cost_center} · Acc ${b.acc_number}`"></span>
+                        <template x-if="b.creator?.name">
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-100 text-[10.5px] text-slate-600">
+                                <span class="w-3.5 h-3.5 rounded-full bg-indigo-100 text-[#4F46E5] text-[8.5px] font-bold inline-flex items-center justify-center" x-text="initials(b.creator.name)"></span>
+                                <span x-text="b.creator.name"></span>
+                            </span>
+                        </template>
                     </div>
                     <button type="button" @click="deleteBranch(b.id)" class="text-rose-600 hover:underline font-medium">Delete</button>
                 </div>
@@ -122,9 +128,15 @@
         <div class="bg-white border border-[#E2E8F0] rounded-xl shadow-card divide-y divide-[#E2E8F0]">
             <template x-for="d in devices" :key="d.id">
                 <div class="px-4 py-3 flex items-center justify-between gap-2 text-xs">
-                    <div>
+                    <div class="flex flex-wrap items-center gap-2">
                         <span class="font-mono font-semibold text-slate-900" x-text="d.device_number"></span>
-                        <span class="ml-2 text-slate-500" x-text="d.branch?.name || ('#' + d.branch_id)"></span>
+                        <span class="text-slate-500" x-text="d.branch?.name || ('#' + d.branch_id)"></span>
+                        <template x-if="d.creator?.name">
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-100 text-[10.5px] text-slate-600">
+                                <span class="w-3.5 h-3.5 rounded-full bg-indigo-100 text-[#4F46E5] text-[8.5px] font-bold inline-flex items-center justify-center" x-text="initials(d.creator.name)"></span>
+                                <span x-text="d.creator.name"></span>
+                            </span>
+                        </template>
                     </div>
                     <button type="button" @click="deleteDevice(d.id)" class="text-rose-600 hover:underline font-medium">Delete</button>
                 </div>
@@ -146,9 +158,15 @@
         <div class="bg-white border border-[#E2E8F0] rounded-xl shadow-card divide-y divide-[#E2E8F0]">
             <template x-for="c in cashiers" :key="c.id">
                 <div class="px-4 py-3 flex items-center justify-between gap-2 text-xs">
-                    <div>
+                    <div class="flex flex-wrap items-center gap-2">
                         <span class="font-semibold text-slate-900" x-text="`Cashier #${c.cashier_number}`"></span>
-                        <span class="ml-2 text-slate-500" x-text="`UID ${c.external_user_id} · ${c.branch?.name || ('#' + c.branch_id)}`"></span>
+                        <span class="text-slate-500" x-text="`UID ${c.external_user_id} · ${c.branch?.name || ('#' + c.branch_id)}`"></span>
+                        <template x-if="c.creator?.name">
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-100 text-[10.5px] text-slate-600">
+                                <span class="w-3.5 h-3.5 rounded-full bg-indigo-100 text-[#4F46E5] text-[8.5px] font-bold inline-flex items-center justify-center" x-text="initials(c.creator.name)"></span>
+                                <span x-text="c.creator.name"></span>
+                            </span>
+                        </template>
                     </div>
                     <button type="button" @click="deleteCashier(c.id)" class="text-rose-600 hover:underline font-medium">Delete</button>
                 </div>
