@@ -6,6 +6,7 @@ use App\Domains\Collaboration\Models\Attachment;
 use App\Domains\Collaboration\Models\TaskComment;
 use App\Domains\Hierarchy\Models\TaskList;
 use App\Domains\Tasks\Models\Task;
+use App\Domains\Tasks\Services\TaskDependencyGuard;
 use App\Domains\TimeTracking\Models\TimeEntry;
 use App\Http\Controllers\Controller;
 use App\Models\User;
@@ -67,7 +68,7 @@ class ListViewDataController extends Controller
             workspaceUnresolvedCommentsCount: $workspaceUnresolvedCommentsCount,
         );
 
-        $serializedTasks = $this->serializeTasks($tasks, $commentStats, $trackedSeconds, $attachmentCounts);
+        $serializedTasks = $this->serializeTasks($tasks, $statuses, $commentStats, $trackedSeconds, $attachmentCounts);
 
         Log::debug('List projection served.', [
             'task_list_id' => $list->id,
@@ -187,6 +188,7 @@ class ListViewDataController extends Controller
         $updatedTasks = $validTouchedIds !== []
             ? $this->serializeTasks(
                 $this->loadHydratedTopTasks($list->id, $validTouchedIds),
+                $statuses,
                 $commentStats,
                 $trackedSeconds,
                 $attachmentCounts,
@@ -223,7 +225,7 @@ class ListViewDataController extends Controller
             ->with([
                 'assignees:id,name,email',
                 'customFieldValues',
-                'dependencies.dependsOnTask:id,title',
+                'dependencies.dependsOnTask:id,title,status_id',
                 'subtasks' => fn ($q) => $q->orderBy('order')->with([
                     'assignees:id,name,email',
                     'customFieldValues',
@@ -247,12 +249,17 @@ class ListViewDataController extends Controller
      */
     protected function serializeTasks(
         Collection $tasks,
+        Collection $statuses,
         array $commentStats,
         array $trackedSeconds,
         array $attachmentCounts,
     ): array {
-        return $tasks->map(function (Task $task) use ($commentStats, $trackedSeconds, $attachmentCounts): array {
+        $statusById = $statuses->keyBy('id');
+        $dependencyGuard = app(TaskDependencyGuard::class);
+
+        return $tasks->map(function (Task $task) use ($statusById, $dependencyGuard, $commentStats, $trackedSeconds, $attachmentCounts): array {
             $stats = $commentStats[$task->id] ?? ['total' => 0, 'unresolved' => 0];
+            $blockingTasks = $dependencyGuard->extractIncompleteBlockingTasks($task, $statusById);
             $data = $task->toArray();
             $data['start_date'] = $task->start_date?->toIso8601String();
             $data['due_date'] = $task->due_date?->toIso8601String();
@@ -260,6 +267,9 @@ class ListViewDataController extends Controller
             $data['unresolved_comments_count'] = $stats['unresolved'];
             $data['total_tracked_seconds'] = $trackedSeconds[$task->id] ?? 0;
             $data['attachments_count'] = $attachmentCounts[$task->id] ?? 0;
+            $data['is_blocked'] = count($blockingTasks) > 0;
+            $data['blocking_tasks_count'] = count($blockingTasks);
+            $data['blocking_tasks'] = $blockingTasks;
             $data['subtasks'] = $task->subtasks->map(function (Task $sub) use ($commentStats, $trackedSeconds, $attachmentCounts): array {
                 $subStats = $commentStats[$sub->id] ?? ['total' => 0, 'unresolved' => 0];
                 $subData = $sub->toArray();
@@ -269,6 +279,9 @@ class ListViewDataController extends Controller
                 $subData['unresolved_comments_count'] = $subStats['unresolved'];
                 $subData['total_tracked_seconds'] = $trackedSeconds[$sub->id] ?? 0;
                 $subData['attachments_count'] = $attachmentCounts[$sub->id] ?? 0;
+                $subData['is_blocked'] = false;
+                $subData['blocking_tasks_count'] = 0;
+                $subData['blocking_tasks'] = [];
 
                 return $subData;
             })->values()->all();

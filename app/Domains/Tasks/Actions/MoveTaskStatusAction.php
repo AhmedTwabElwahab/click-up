@@ -5,23 +5,36 @@ namespace App\Domains\Tasks\Actions;
 use App\Domains\Hierarchy\Models\Status;
 use App\Domains\Tasks\Events\TaskMovedEvent;
 use App\Domains\Tasks\Models\Task;
+use App\Domains\Tasks\Services\TaskDependencyGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class MoveTaskStatusAction
 {
-    public function execute(Task $task, int $statusId, ?int $order = null, ?array $orderedIds = null): Task
-    {
-        $validStatus = Status::where('id', $statusId)
-            ->where('task_list_id', $task->task_list_id)
-            ->exists();
+    public function __construct(
+        private readonly TaskDependencyGuard $dependencyGuard,
+    ) {}
 
-        if (! $validStatus) {
+    public function execute(
+        Task $task,
+        int $statusId,
+        ?int $order = null,
+        ?array $orderedIds = null,
+        bool $forceOverride = false,
+    ): Task {
+        $targetStatus = Status::where('id', $statusId)
+            ->where('task_list_id', $task->task_list_id)
+            ->first();
+
+        if (! $targetStatus) {
             throw ValidationException::withMessages([
                 'status_id' => ['Target status must belong to the same list.'],
             ]);
         }
+
+        $statusChanged = (int) $task->status_id !== (int) $targetStatus->id;
+        $this->dependencyGuard->guardStatusTransition($task, $targetStatus, $forceOverride);
 
         DB::transaction(function () use ($task, $statusId, $order, $orderedIds): void {
             $newOrder = $order ?? ((int) Task::where('task_list_id', $task->task_list_id)
@@ -42,6 +55,10 @@ class MoveTaskStatusAction
                 }
             }
         });
+
+        if ($statusChanged) {
+            $this->dependencyGuard->touchDependentTasks($task);
+        }
 
         $task->refresh();
 

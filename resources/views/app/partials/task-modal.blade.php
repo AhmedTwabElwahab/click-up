@@ -7,7 +7,7 @@
     class="fixed inset-0 z-50 flex items-end lg:items-center justify-center bg-ink-primary/40 backdrop-blur-sm p-0 lg:p-4"
 >
     <div
-        @click.outside="if (!proofingAttachment) selectedTask = null"
+        @click.outside="if (!proofingAttachment && !dependencyWarning) selectedTask = null"
         class="bg-white rounded-t-2xl lg:rounded-2xl shadow-modal w-full h-[96dvh] lg:h-auto lg:max-w-[980px] lg:max-h-[90vh] flex flex-col overflow-hidden border-t lg:border border-line-strong"
     >
         {{-- Sticky Modal Top Utility Bar: List / TASK-ID | Copy link · Save · Overflow · Close --}}
@@ -166,6 +166,21 @@
                                 <option value="normal" class="text-priority-normal">Normal priority</option>
                                 <option value="low" class="text-priority-low">Low priority</option>
                             </select>
+
+                            {{-- Blocked Indicator Pill inside Task Modal --}}
+                            <button
+                                type="button"
+                                x-show="selectedTask?.is_blocked"
+                                x-cloak
+                                @click="taskModalTab = 'subtasks'; showDependencyForm = true"
+                                :title="blockedTooltip(selectedTask)"
+                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 text-xs font-medium transition"
+                            >
+                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
+                                </svg>
+                                <span x-text="`Waiting on ${selectedTask?.blocking_tasks_count || 1} ${(selectedTask?.blocking_tasks_count || 1) === 1 ? 'task' : 'tasks'}`"></span>
+                            </button>
                         </div>
 
                         <button
@@ -539,9 +554,18 @@
 
                     <div class="flex flex-wrap gap-2">
                         <template x-for="dep in (selectedTask?.dependencies || [])" :key="dep.id">
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-50 text-brand-600 border border-brand-200 text-xs">
+                            <span
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs"
+                                :class="dep.type === 'waiting_on' && (dep.depends_on_task?.status?.type || 'open') !== 'closed'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-brand-50 text-brand-600 border-brand-200'"
+                            >
                                 <span class="font-semibold" x-text="dep.type === 'blocking' ? '→ Blocking' : '⇢ Waiting on'"></span>
-                                <span x-text="dep.depends_on_task?.title || ('TASK-' + dep.depends_on_task_id)"></span>
+                                <button type="button" @click="openTaskModal(dep.depends_on_task_id)" class="hover:underline font-medium"
+                                    x-text="dep.depends_on_task?.title || ('TASK-' + dep.depends_on_task_id)"></button>
+                                <span x-show="dep.depends_on_task?.status?.name"
+                                    class="px-1.5 py-0.2 rounded bg-white/80 text-[10px] font-medium"
+                                    x-text="dep.depends_on_task?.status?.name"></span>
                                 <button type="button" @click="removeDependency(dep.id)" class="text-ink-faint hover:text-priority-urgent font-bold ml-0.5">×</button>
                             </span>
                         </template>

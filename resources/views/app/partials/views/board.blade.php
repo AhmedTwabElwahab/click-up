@@ -42,19 +42,30 @@
                                 ? 'border-brand-500/80 ring-1 ring-brand-200'
                                 : 'border-line hover:border-line-strong'"
                         >
-                            {{-- Top Row: Tag Pill + Priority Label --}}
+                            {{-- Top Row: Tag Pill + Blocked Badge + Priority Label --}}
                             <div class="flex items-center justify-between gap-2 min-h-[20px]">
-                                <div>
+                                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                                     <span
                                         x-show="primaryDropdownTag(task)"
                                         class="inline-flex items-center px-2 py-0.5 rounded-md text-2xs font-medium"
                                         :class="customTagClass(primaryDropdownTag(task))"
                                         x-text="primaryDropdownTag(task)"
                                     ></span>
+                                    <span
+                                        x-show="task.is_blocked"
+                                        x-cloak
+                                        :title="blockedTooltip(task)"
+                                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 text-[10.5px] font-medium"
+                                    >
+                                        <svg class="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
+                                        </svg>
+                                        <span x-text="`Waiting on ${task.blocking_tasks_count || 1} ${(task.blocking_tasks_count || 1) === 1 ? 'task' : 'tasks'}`"></span>
+                                    </span>
                                 </div>
                                 <span
                                     x-show="task.priority"
-                                    class="text-2xs"
+                                    class="text-2xs shrink-0"
                                     :class="priorityTextClass(task.priority)"
                                     x-text="priorityLabel(task.priority)"
                                 ></span>

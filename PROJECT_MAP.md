@@ -34,6 +34,8 @@ app/
 │   ├── Tasks/                      # النطاق 2: المهام وطرق العرض الأربع
 │   │   ├── Models/                 # Task, CustomFieldValue, TaskDependency
 │   │   ├── Actions/                # CreateTaskAction, MoveTaskStatusAction, UpdateTaskDatesAction, ReorderTasksAction
+│   │   ├── Services/               # TaskDependencyGuard (BFS circular-loop guard + 409 blocked-status guard)
+│   │   ├── Exceptions/             # BlockedTaskTransitionException (409 Conflict JSON renderer)
 │   │   ├── Events/                 # TaskCreatedEvent, TaskUpdatedEvent, TaskMovedEvent (Domain Events)
 │   │   └── Controllers/            # TaskController, ListViewDataController (projection + delta sync)
 │   ├── Collaboration/              # النطاق 3: التعليقات المسندة والمراجعة البصرية
@@ -77,7 +79,7 @@ resources/
     ├── hierarchy/members/          # index.blade.php (Workspace User & Role Management)
     ├── shared/activity/            # index.blade.php (Workspace Activity Log Timeline)
     ├── tools/                      # layout, index, cashier-inputs, transaction-import, balance-audits, accounting-exports, branch-directory, branch-metrics
-    └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal, proofing-lightbox, hierarchy-modals)
+    └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal, proofing-lightbox, hierarchy-modals, dependency-warning-modal)
 ```
 
 ---
@@ -214,6 +216,8 @@ resources/
 ---
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
+
+- [x] **Task Dependencies Guard, Circular Loop Prevention & Warning Modal (`Tasks` Domain):** بناء خدمة `TaskDependencyGuard` واستثناء `BlockedTaskTransitionException` لمنع الربط الدائري العابر (`A → B → C → A` وكلا النوعين `waiting_on`/`blocking` بـ `422`) وحماية انتقال حالة المهام المحجوبة إلى `in_progress` أو `closed` في `MoveTaskStatusAction` و`TaskController::update` بإرجاع `409 Conflict` مهيكل (`blocking_tasks: [{ id, title, status_name }]`) ما لم يُمرَّر `force_override: true` + تحديث تلقائي للمهام التابعة عند تغيير حالة المهمة المانعة + إضافة `is_blocked` و`blocking_tasks_count` و`blocking_tasks` في `/projection` و`/sync` بـ `0` استعلام SQL إضافي + إضافة شارات `Waiting on X task(s)` في `List` و`Kanban` و`Task Modal` وبناء نافذة التحذير التفاعلية `dependency-warning-modal.blade.php` مع الاعتراض الفوري في `listWorkspaceComponent.js` والتراجع السلس عند الإلغاء والتجاوز المؤكد بـ `force_override: true` + التحقق بـ TDD في `TaskDependencyGuardTest` (47/47 اختبار مُنفّذ ناجح — 654 assertion + بناء Vite بـ `app.js` حجم `58.46 kB`).
 
 - [x] **Remove Workspace Isolation from `Tools` Domain (Global Team Sharing + Author Attribution):** إزالة `BelongsToWorkspace` و`workspace_id` من جميع موديلات نطاق `Tools` التسعة واستبدالها بـ Trait `TracksToolAuthor` (`created_by`/`updated_by` + علاقات `creator`/`updater`) + ترحيل غير مدمّر (`2026_01_01_000011_make_tools_global_and_track_authors.php`) لجعل `workspace_id` قابلاً للقيمة `NULL` في جداول `tool_*` و`activity_logs` وتحويل قيود التفرد إلى عالمية (`device_number`, `external_user_id`, `key`, `branch_id+metric_id+metric_date`) + دعم `workspaceId: ?int` في `ActivityRecorder` + نقل جميع مسارات `/tools/*` إلى `middleware(['auth'])` وإزالة كافة فلاتر `workspace_id` من المتحكمات والـ Actions و`SpreadsheetService` و`BeetDbJsonSeeder` مع إبقاء `Tasks` و`Hierarchy` و`Convert to Task` معزولة بالكامل بـ `BelongsToWorkspace` + عرض شارة/أفاتار المُدخِل والمُعدِّل في واجهات `resources/views/tools/*` + التحقق بـ TDD (44/44 اختبار مُنفّذ ناجح — 607 assertion + تطبيق Migration على MySQL الحي + بناء Vite بـ `app.js` حجم `55.60 kB`).
 

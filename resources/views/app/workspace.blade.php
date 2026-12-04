@@ -21,4 +21,5 @@ listWorkspaceComponent({
     @include('app.partials.task-modal')
     @include('app.partials.proofing-lightbox')
     @include('app.partials.hierarchy-modals')
+    @include('app.partials.dependency-warning-modal')
 @endsection

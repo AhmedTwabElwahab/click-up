@@ -13,6 +13,7 @@ use App\Domains\Tasks\Events\TaskUpdatedEvent;
 use App\Domains\Tasks\Models\CustomFieldValue;
 use App\Domains\Tasks\Models\Task;
 use App\Domains\Tasks\Models\TaskDependency;
+use App\Domains\Tasks\Services\TaskDependencyGuard;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Shared\Support\ActivityRecorder;
@@ -44,13 +45,13 @@ class TaskController extends Controller
         return response()->json(['task' => $task], 201);
     }
 
-    public function show(Task $task): JsonResponse
+    public function show(Task $task, TaskDependencyGuard $dependencyGuard): JsonResponse
     {
         $task->load([
             'status',
             'assignees:id,name,email',
             'customFieldValues',
-            'dependencies.dependsOnTask:id,title,status_id',
+            'dependencies.dependsOnTask.status:id,name,type,color',
             'subtasks.assignees:id,name,email',
             'subtasks.customFieldValues',
             'attachments.uploader:id,name,email',
@@ -63,15 +64,26 @@ class TaskController extends Controller
             'timeEntries.user:id,name,email',
         ]);
 
-        return response()->json(['task' => $task]);
+        $blockingTasks = $dependencyGuard->incompleteBlockingTasks($task);
+        $payload = $task->toArray();
+        $payload['is_blocked'] = count($blockingTasks) > 0;
+        $payload['blocking_tasks_count'] = count($blockingTasks);
+        $payload['blocking_tasks'] = $blockingTasks;
+
+        return response()->json(['task' => $payload]);
     }
 
-    public function update(Request $request, Task $task, UpdateTaskDatesAction $datesAction): JsonResponse
-    {
+    public function update(
+        Request $request,
+        Task $task,
+        UpdateTaskDatesAction $datesAction,
+        TaskDependencyGuard $dependencyGuard,
+    ): JsonResponse {
         $data = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             'description' => ['sometimes', 'nullable', 'string'],
             'status_id' => ['sometimes', 'integer'],
+            'force_override' => ['sometimes', 'boolean'],
             'priority' => ['sometimes', 'nullable', Rule::in(Task::PRIORITIES)],
             'start_date' => ['sometimes', 'nullable', 'date'],
             'due_date' => ['sometimes', 'nullable', 'date'],
@@ -80,11 +92,15 @@ class TaskController extends Controller
             'custom_fields' => ['sometimes', 'array'],
         ]);
 
+        $statusChanged = false;
         if (array_key_exists('status_id', $data)) {
-            $validStatus = Status::where('id', $data['status_id'])
+            $targetStatus = Status::where('id', $data['status_id'])
                 ->where('task_list_id', $task->task_list_id)
-                ->exists();
-            abort_unless($validStatus, 422, 'Status must belong to this task list.');
+                ->first();
+            abort_unless($targetStatus !== null, 422, 'Status must belong to this task list.');
+
+            $statusChanged = (int) $task->status_id !== (int) $targetStatus->id;
+            $dependencyGuard->guardStatusTransition($task, $targetStatus, (bool) ($data['force_override'] ?? false));
         }
 
         $hasStart = array_key_exists('start_date', $data);
@@ -167,6 +183,10 @@ class TaskController extends Controller
             }
         });
 
+        if ($statusChanged) {
+            $dependencyGuard->touchDependentTasks($task);
+        }
+
         $task->refresh();
         Log::info('Task updated.', ['task_id' => $task->id]);
         event(new TaskUpdatedEvent($task));
@@ -183,6 +203,7 @@ class TaskController extends Controller
             'order' => ['nullable', 'integer', 'min:0'],
             'ordered_ids' => ['nullable', 'array'],
             'ordered_ids.*' => ['integer'],
+            'force_override' => ['sometimes', 'boolean'],
         ]);
 
         $moved = $action->execute(
@@ -190,6 +211,7 @@ class TaskController extends Controller
             (int) $data['status_id'],
             $data['order'] ?? null,
             $data['ordered_ids'] ?? null,
+            (bool) ($data['force_override'] ?? false),
         );
 
         return response()->json(['task' => $moved]);
@@ -231,7 +253,7 @@ class TaskController extends Controller
         return response()->json(['deleted' => true]);
     }
 
-    public function storeDependency(Request $request, Task $task): JsonResponse
+    public function storeDependency(Request $request, Task $task, TaskDependencyGuard $dependencyGuard): JsonResponse
     {
         $data = $request->validate([
             'depends_on_task_id' => ['required', 'integer'],
@@ -250,6 +272,8 @@ class TaskController extends Controller
             return response()->json(['message' => 'Target dependency task must belong to the same list.'], 422);
         }
 
+        $dependencyGuard->assertNoCircularDependency($task, $targetTask, $data['type']);
+
         $dependency = TaskDependency::firstOrCreate([
             'workspace_id' => $task->workspace_id,
             'task_id' => $task->id,
@@ -266,7 +290,7 @@ class TaskController extends Controller
         Task::where('id', $task->id)->update(['updated_at' => now()]);
         event(new TaskUpdatedEvent($task));
 
-        return response()->json(['dependency' => $dependency->load('dependsOnTask:id,title')], 201);
+        return response()->json(['dependency' => $dependency->load('dependsOnTask.status:id,name,type')], 201);
     }
 
     public function destroyDependency(Task $task, TaskDependency $dependency): JsonResponse

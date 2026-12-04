@@ -126,6 +126,10 @@ export default function listWorkspaceComponent(config) {
         deleteConfirmTarget: null,
         deletingHierarchy: false,
 
+        // Dependency Warning Modal state (409 Conflict / Blocked status change)
+        dependencyWarning: null,
+        confirmingDependencyOverride: false,
+
         // Comment Inline Editing state
         editingCommentId: null,
         editingCommentBody: '',
@@ -281,17 +285,18 @@ export default function listWorkspaceComponent(config) {
         },
 
         async api(url, options = {}) {
-            const isFormData = options.body instanceof FormData;
+            const { silentOn409 = false, ...fetchOptions } = options;
+            const isFormData = fetchOptions.body instanceof FormData;
             const headers = {
                 Accept: 'application/json',
                 'X-CSRF-TOKEN': this.csrfToken(),
                 ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-                ...(options.headers || {}),
+                ...(fetchOptions.headers || {}),
             };
 
             const res = await fetch(url, {
                 credentials: 'same-origin',
-                ...options,
+                ...fetchOptions,
                 headers,
             });
 
@@ -299,8 +304,13 @@ export default function listWorkspaceComponent(config) {
             if (!res.ok) {
                 const firstErr = payload.errors ? Object.values(payload.errors)[0]?.[0] : null;
                 const msg = firstErr || payload.message || `Request failed (${res.status})`;
-                this.notify(msg, 'error');
-                throw new Error(msg);
+                if (!(silentOn409 && res.status === 409)) {
+                    this.notify(msg, 'error');
+                }
+                const err = new Error(msg);
+                err.status = res.status;
+                err.payload = payload;
+                throw err;
             }
 
             return payload;
@@ -992,6 +1002,9 @@ export default function listWorkspaceComponent(config) {
                         subtasks: payload.task.subtasks,
                         dependencies: payload.task.dependencies,
                         assignees: payload.task.assignees,
+                        is_blocked: payload.task.is_blocked,
+                        blocking_tasks_count: payload.task.blocking_tasks_count,
+                        blocking_tasks: payload.task.blocking_tasks,
                     };
                 } else {
                     this.hydrateSelectedTask(payload.task);
@@ -1358,8 +1371,75 @@ export default function listWorkspaceComponent(config) {
             await this.moveTask(task.id, nextStatus.id, 0);
         },
 
-        async moveTask(taskId, statusId, order, orderedIds = null) {
+        blockedTooltip(task) {
+            const list = task?.blocking_tasks || [];
+            if (!list.length) return 'Waiting on incomplete tasks';
+            return `Waiting on: ${list.map((b) => b.title).join(', ')}`;
+        },
+
+        openDependencyWarning({ taskTitle, targetStatusName, blockingTasks, onConfirm, onCancel }) {
+            this.dependencyWarning = {
+                taskTitle: taskTitle || '',
+                targetStatusName: targetStatusName || '',
+                blockingTasks: blockingTasks || [],
+                onConfirm,
+                onCancel,
+            };
+        },
+
+        async cancelDependencyWarning() {
+            const pending = this.dependencyWarning;
+            this.dependencyWarning = null;
+            this.confirmingDependencyOverride = false;
+            if (typeof pending?.onCancel === 'function') {
+                await pending.onCancel();
+            }
+        },
+
+        async confirmDependencyOverride() {
+            const pending = this.dependencyWarning;
+            if (!pending || this.confirmingDependencyOverride) return;
+            this.confirmingDependencyOverride = true;
+            try {
+                if (typeof pending.onConfirm === 'function') {
+                    await pending.onConfirm();
+                }
+                this.dependencyWarning = null;
+            } finally {
+                this.confirmingDependencyOverride = false;
+            }
+        },
+
+        async inspectBlockingTask(blockingTaskId) {
+            await this.cancelDependencyWarning();
+            await this.openTaskModal(blockingTaskId);
+        },
+
+        async moveTask(taskId, statusId, order, orderedIds = null, forceOverride = false) {
             const localTask = this.tasks.find((t) => Number(t.id) === Number(taskId));
+            const originalStatusId = localTask ? Number(localTask.status_id) : null;
+            const targetStatus = this.statusMap()[statusId];
+            const statusChanged = originalStatusId === null || originalStatusId !== Number(statusId);
+
+            // Fast client-side intercept when moving a blocked task to closed status
+            if (!forceOverride && statusChanged && localTask?.is_blocked && targetStatus?.type === 'closed') {
+                const knownBlocking = localTask.blocking_tasks || [];
+                if (knownBlocking.length > 0) {
+                    this.openDependencyWarning({
+                        taskTitle: localTask.title,
+                        targetStatusName: targetStatus.name,
+                        blockingTasks: knownBlocking,
+                        onCancel: async () => {
+                            await this.fetchProjection(true);
+                        },
+                        onConfirm: async () => {
+                            await this.moveTask(taskId, statusId, order, orderedIds, true);
+                        },
+                    });
+                    return;
+                }
+            }
+
             if (localTask) {
                 localTask.status_id = statusId;
                 localTask.order = order;
@@ -1368,11 +1448,28 @@ export default function listWorkspaceComponent(config) {
             try {
                 await this.api(`/tasks/${taskId}/move`, {
                     method: 'PATCH',
-                    body: JSON.stringify({ status_id: statusId, order, ordered_ids: orderedIds }),
+                    silentOn409: true,
+                    body: JSON.stringify({
+                        status_id: statusId,
+                        order,
+                        ordered_ids: orderedIds,
+                        force_override: Boolean(forceOverride),
+                    }),
                 });
                 await this.fetchProjection(true);
-            } catch {
+            } catch (err) {
                 await this.fetchProjection(true);
+                if (err?.status === 409 && Array.isArray(err.payload?.blocking_tasks)) {
+                    this.openDependencyWarning({
+                        taskTitle: localTask?.title || `TASK-${taskId}`,
+                        targetStatusName: err.payload.target_status_name || targetStatus?.name || '',
+                        blockingTasks: err.payload.blocking_tasks,
+                        onCancel: async () => {},
+                        onConfirm: async () => {
+                            await this.moveTask(taskId, statusId, order, orderedIds, true);
+                        },
+                    });
+                }
             }
         },
 
@@ -1535,24 +1632,65 @@ export default function listWorkspaceComponent(config) {
             }
         },
 
-        async saveTaskModal() {
+        async saveTaskModal(forceOverride = false) {
             if (!this.selectedTask) return;
-            await this.api(`/tasks/${this.selectedTask.id}`, {
-                method: 'PATCH',
-                body: JSON.stringify({
-                    title: this.taskForm.title,
-                    description: this.taskForm.description,
-                    status_id: Number(this.taskForm.status_id),
-                    priority: this.taskForm.priority || null,
-                    start_date: this.taskForm.start_date || null,
-                    due_date: this.taskForm.due_date || null,
-                    assignee_ids: this.taskForm.assignee_ids,
-                    custom_fields: this.taskForm.custom_fields,
-                }),
-            });
-            await this.refreshSelectedTask();
-            await this.fetchProjection(true);
-            this.notify('Task saved');
+            const originalStatusId = Number(this.selectedTask.status_id);
+            const nextStatusId = Number(this.taskForm.status_id);
+            const targetStatus = this.statusMap()[nextStatusId];
+            const statusChanged = originalStatusId !== nextStatusId;
+
+            if (!forceOverride && statusChanged && this.selectedTask.is_blocked && targetStatus?.type === 'closed') {
+                const knownBlocking = this.selectedTask.blocking_tasks || [];
+                if (knownBlocking.length > 0) {
+                    this.openDependencyWarning({
+                        taskTitle: this.selectedTask.title,
+                        targetStatusName: targetStatus.name,
+                        blockingTasks: knownBlocking,
+                        onCancel: async () => {
+                            this.taskForm.status_id = originalStatusId;
+                        },
+                        onConfirm: async () => {
+                            await this.saveTaskModal(true);
+                        },
+                    });
+                    return;
+                }
+            }
+
+            try {
+                await this.api(`/tasks/${this.selectedTask.id}`, {
+                    method: 'PATCH',
+                    silentOn409: true,
+                    body: JSON.stringify({
+                        title: this.taskForm.title,
+                        description: this.taskForm.description,
+                        status_id: nextStatusId,
+                        priority: this.taskForm.priority || null,
+                        start_date: this.taskForm.start_date || null,
+                        due_date: this.taskForm.due_date || null,
+                        assignee_ids: this.taskForm.assignee_ids,
+                        custom_fields: this.taskForm.custom_fields,
+                        force_override: Boolean(forceOverride),
+                    }),
+                });
+                await this.refreshSelectedTask();
+                await this.fetchProjection(true);
+                this.notify('Task saved');
+            } catch (err) {
+                if (err?.status === 409 && Array.isArray(err.payload?.blocking_tasks)) {
+                    this.openDependencyWarning({
+                        taskTitle: this.selectedTask?.title || '',
+                        targetStatusName: err.payload.target_status_name || targetStatus?.name || '',
+                        blockingTasks: err.payload.blocking_tasks,
+                        onCancel: async () => {
+                            this.taskForm.status_id = originalStatusId;
+                        },
+                        onConfirm: async () => {
+                            await this.saveTaskModal(true);
+                        },
+                    });
+                }
+            }
         },
 
         async deleteSelectedTask() {

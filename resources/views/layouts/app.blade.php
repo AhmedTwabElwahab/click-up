@@ -17,7 +17,7 @@
             x-data="@yield('shell_x_data')"
             @keydown.window.meta.k.prevent="openQuickSearch()"
             @keydown.window.ctrl.k.prevent="openQuickSearch()"
-            @keydown.window.escape="if (deleteConfirmTarget) { deleteConfirmTarget = null; } else if (hierarchyMenuKey) { hierarchyMenuKey = null; } else if (proofingAttachment) { closeProofing(); } else if (showQuickSearch) { showQuickSearch = false; } else if (showShortcutsModal) { showShortcutsModal = false; } else if (selectedTask) { selectedTask = null; } else if (mobileSidebarOpen) { mobileSidebarOpen = false; }"
+            @keydown.window.escape="if (dependencyWarning) { cancelDependencyWarning(); } else if (deleteConfirmTarget) { deleteConfirmTarget = null; } else if (hierarchyMenuKey) { hierarchyMenuKey = null; } else if (proofingAttachment) { closeProofing(); } else if (showQuickSearch) { showQuickSearch = false; } else if (showShortcutsModal) { showShortcutsModal = false; } else if (selectedTask) { selectedTask = null; } else if (mobileSidebarOpen) { mobileSidebarOpen = false; }"
             class="h-screen h-[100dvh] flex overflow-hidden bg-surface"
         >
             {{-- Global Toast Notification --}}
