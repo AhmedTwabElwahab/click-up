@@ -19,6 +19,7 @@ use App\Domains\Tools\Controllers\BranchMetricController;
 use App\Domains\Tools\Controllers\CashierInputController;
 use App\Domains\Tools\Controllers\ToolsHubController;
 use App\Domains\Tools\Controllers\TransactionImportController;
+use App\Domains\Tools\Controllers\VendorReconciliationController;
 use App\Http\Controllers\AppController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\WorkspaceController;
@@ -95,6 +96,13 @@ Route::middleware(['auth', 'maintenance.access'])->group(function () {
         Route::post('/bank-reconciliation/analyze', [BankReconciliationController::class, 'analyze'])->middleware('throttle:uploads')->name('bank-reconciliation.analyze');
         Route::post('/bank-reconciliation/export-statement', [BankReconciliationController::class, 'exportStatement'])->middleware('throttle:uploads')->name('bank-reconciliation.export-statement');
         Route::post('/bank-reconciliation/export-onyx', [BankReconciliationController::class, 'exportOnyxAdjustments'])->middleware('throttle:uploads')->name('bank-reconciliation.export-onyx');
+
+        // 8. Vendor Reconciliation (Adaptive 4-Pass Supplier Statement × Onyx ERP)
+        Route::get('/vendor-reconciliation', [VendorReconciliationController::class, 'index'])->name('vendor-reconciliation.index');
+        Route::post('/vendor-reconciliation/inspect', [VendorReconciliationController::class, 'inspect'])->middleware('throttle:uploads')->name('vendor-reconciliation.inspect');
+        Route::post('/vendor-reconciliation/analyze', [VendorReconciliationController::class, 'analyze'])->middleware('throttle:uploads')->name('vendor-reconciliation.analyze');
+        Route::post('/vendor-reconciliation/export-statement', [VendorReconciliationController::class, 'exportStatement'])->middleware('throttle:uploads')->name('vendor-reconciliation.export-statement');
+        Route::post('/vendor-reconciliation/export-onyx', [VendorReconciliationController::class, 'exportOnyxAdjustments'])->middleware('throttle:uploads')->name('vendor-reconciliation.export-onyx');
     });
 });
 

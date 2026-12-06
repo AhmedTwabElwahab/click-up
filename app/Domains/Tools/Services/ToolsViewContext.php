@@ -118,6 +118,13 @@ class ToolsViewContext
                 'route' => 'tools.bank-reconciliation.index',
                 'desc' => 'Automated 4-pass CPA reconciliation between Onyx ERP ledger and Al Rajhi bank statements.',
             ],
+            [
+                'slug' => 'vendor-reconciliation',
+                'label' => 'Vendor Reconciliation',
+                'ar_label' => 'مطابقة كشوف الموردين',
+                'route' => 'tools.vendor-reconciliation.index',
+                'desc' => 'Adaptive 4-pass supplier statement reconciliation with auto column mapping & Onyx adjustments.',
+            ],
         ];
     }
 }

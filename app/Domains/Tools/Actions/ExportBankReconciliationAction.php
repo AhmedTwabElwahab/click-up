@@ -110,9 +110,14 @@ class ExportBankReconciliationAction
 
         $safeFilename = $filename ?: 'bank-reconciliation-statement-'.now()->format('Y-m-d').'.xlsx';
 
+        $manualCount = count(array_filter($matched, fn ($m) => ($m['match_type'] ?? '') === BankReconciliationAction::MATCH_MANUAL));
+        $notesCount = count(array_filter($matched, fn ($m) => trim((string) ($m['audit_note'] ?? $m['note'] ?? '')) !== ''));
+
         Log::info('Exported multi-sheet bank reconciliation workbook.', [
             'filename' => $safeFilename,
             'matched_groups' => count($matched),
+            'manual_matches' => $manualCount,
+            'audit_notes_count' => $notesCount,
             'adjusted_bank_balance' => $proof['adjusted_bank_balance'],
             'adjusted_book_balance' => $proof['adjusted_book_balance'],
             'net_variance' => $proof['net_variance'],
@@ -406,7 +411,8 @@ class ExportBankReconciliationAction
 
         $headers = [
             'رقم المجموعة',
-            'نوع المطابقة',
+            'المرحلة / تفاصيل المطابقة',
+            'نوع المطابقة (Auto / Manual)',
             'الاتجاه',
             'تاريخ السيستم',
             'مستند السيستم',
@@ -416,14 +422,16 @@ class ExportBankReconciliationAction
             'فارق الأيام',
             'مبلغ السيستم',
             'مبلغ البنك',
+            'ملاحظة التسوية',
         ];
         $sheet->fromArray($headers, null, 'A1');
-        $this->styleTableHeader($sheet, 'A1:K1');
+        $this->styleTableHeader($sheet, 'A1:M1');
 
         $r = 2;
         foreach ($matched as $group) {
             $sysRows = (array) ($group['system_rows'] ?? []);
             $bankRows = (array) ($group['bank_rows'] ?? []);
+            $isManual = ($group['match_type'] ?? '') === BankReconciliationAction::MATCH_MANUAL;
 
             $sysDates = implode('، ', array_unique(array_filter(array_column($sysRows, 'date'))));
             $sysDocs = implode('، ', array_filter(array_map(
@@ -440,22 +448,24 @@ class ExportBankReconciliationAction
 
             $sheet->setCellValueExplicit("A{$r}", (string) ($group['id'] ?? ''), DataType::TYPE_STRING);
             $sheet->setCellValue("B{$r}", (string) ($group['match_label'] ?? $group['match_type'] ?? ''));
-            $sheet->setCellValue("C{$r}", ($group['direction'] ?? '') === 'inflow' ? 'إيداع (+)' : 'صرف (-)');
-            $sheet->setCellValueExplicit("D{$r}", $sysDates, DataType::TYPE_STRING);
-            $sheet->setCellValue("E{$r}", $sysDocs);
-            $sheet->setCellValue("F{$r}", $sysDesc);
-            $sheet->setCellValueExplicit("G{$r}", $bankDates, DataType::TYPE_STRING);
-            $sheet->setCellValue("H{$r}", $bankDesc);
-            $sheet->setCellValue("I{$r}", (int) ($group['date_diff'] ?? 0));
-            $sheet->setCellValue("J{$r}", round((float) ($group['amount'] ?? 0), 2));
-            $sheet->setCellValue("K{$r}", round((float) ($group['bank_amount'] ?? $group['amount'] ?? 0), 2));
+            $sheet->setCellValue("C{$r}", $isManual ? 'يدوي (Manual)' : 'آلي (Auto)');
+            $sheet->setCellValue("D{$r}", ($group['direction'] ?? '') === 'inflow' ? 'إيداع (+)' : 'صرف (-)');
+            $sheet->setCellValueExplicit("E{$r}", $sysDates, DataType::TYPE_STRING);
+            $sheet->setCellValue("F{$r}", $sysDocs);
+            $sheet->setCellValue("G{$r}", $sysDesc);
+            $sheet->setCellValueExplicit("H{$r}", $bankDates, DataType::TYPE_STRING);
+            $sheet->setCellValue("I{$r}", $bankDesc);
+            $sheet->setCellValue("J{$r}", (int) ($group['date_diff'] ?? 0));
+            $sheet->setCellValue("K{$r}", round((float) ($group['amount'] ?? 0), 2));
+            $sheet->setCellValue("L{$r}", round((float) ($group['bank_amount'] ?? $group['amount'] ?? 0), 2));
+            $sheet->setCellValue("M{$r}", trim((string) ($group['audit_note'] ?? $group['note'] ?? '')));
             $r++;
         }
 
-        $this->appendTotalRow($sheet, $r, 11, 10, [10, 11]);
-        $this->applyDataTableStyles($sheet, $r, 11, [10, 11]);
+        $this->appendTotalRow($sheet, $r, 13, 11, [11, 12]);
+        $this->applyDataTableStyles($sheet, $r, 13, [11, 12]);
 
-        foreach (['A' => 14, 'B' => 26, 'C' => 12, 'D' => 14, 'E' => 20, 'F' => 34, 'G' => 14, 'H' => 38, 'I' => 12, 'J' => 15, 'K' => 15] as $col => $w) {
+        foreach (['A' => 14, 'B' => 26, 'C' => 20, 'D' => 12, 'E' => 14, 'F' => 20, 'G' => 32, 'H' => 14, 'I' => 36, 'J' => 12, 'K' => 15, 'L' => 15, 'M' => 34] as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
         }
     }
