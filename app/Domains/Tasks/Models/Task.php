@@ -2,6 +2,7 @@
 
 namespace App\Domains\Tasks\Models;
 
+use App\Domains\Automation\Models\TaskRecurrence;
 use App\Domains\Collaboration\Models\Attachment;
 use App\Domains\Collaboration\Models\TaskComment;
 use App\Domains\Hierarchy\Models\Status;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Task extends Model
 {
@@ -97,6 +99,11 @@ class Task extends Model
     public function timeEntries(): HasMany
     {
         return $this->hasMany(TimeEntry::class)->latest('started_at');
+    }
+
+    public function recurrence(): HasOne
+    {
+        return $this->hasOne(TaskRecurrence::class, 'task_id');
     }
 
     protected function resolveActivityEntries(string $hook): array

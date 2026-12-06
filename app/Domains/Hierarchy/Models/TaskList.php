@@ -2,6 +2,7 @@
 
 namespace App\Domains\Hierarchy\Models;
 
+use App\Domains\Automation\Models\Automation;
 use App\Domains\Tasks\Models\Task;
 use App\Shared\Traits\BelongsToWorkspace;
 use App\Shared\Traits\LogsActivity;
@@ -38,5 +39,10 @@ class TaskList extends Model
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class)->orderBy('order');
+    }
+
+    public function automations(): HasMany
+    {
+        return $this->hasMany(Automation::class, 'task_list_id');
     }
 }

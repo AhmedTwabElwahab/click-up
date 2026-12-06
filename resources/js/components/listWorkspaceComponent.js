@@ -1,5 +1,6 @@
 import {
     activityActionPhrase,
+    activityActorName,
     activityRelativeTime,
     activityStatusPillClass,
 } from '../support/activityFormatter';
@@ -117,6 +118,25 @@ export default function listWorkspaceComponent(config) {
         showNewWorkspaceModal: false,
         newWorkspaceName: '',
         showListSettingsModal: false,
+        listSettingsTab: 'structure',
+        automations: [],
+        loadingAutomations: false,
+        savingAutomation: false,
+        newAutomation: {
+            name: '',
+            scope: 'list',
+            trigger_event: 'status_changed',
+            from_status_id: '',
+            to_status_id: '',
+            condition_priority: '',
+            condition_assignee_id: '',
+            action_type: 'assign_user',
+            action_user_id: '',
+            action_status_id: '',
+            action_priority: 'high',
+            action_comment_body: '',
+            action_comment_assigned_to: '',
+        },
         newStatus: { name: '', color: '#5B5CE6', type: 'in_progress' },
         newField: { name: '', type: 'text', optionsText: '' },
 
@@ -149,6 +169,16 @@ export default function listWorkspaceComponent(config) {
         showDependencyForm: false,
         showTaskAssigneeMenu: false,
         showTaskOverflowMenu: false,
+        showRecurrencePanel: false,
+        savingRecurrence: false,
+        recurrenceForm: {
+            frequency: 'weekly',
+            interval: 1,
+            days_of_week: ['mon'],
+            day_of_month: 1,
+            next_run_date: '',
+            is_active: true,
+        },
         newSubtaskInput: '',
         newDep: { depends_on_task_id: '', type: 'waiting_on' },
         newComment: { body: '', assigned_to: '' },
@@ -1005,6 +1035,7 @@ export default function listWorkspaceComponent(config) {
                         is_blocked: payload.task.is_blocked,
                         blocking_tasks_count: payload.task.blocking_tasks_count,
                         blocking_tasks: payload.task.blocking_tasks,
+                        recurrence: payload.task.recurrence ?? null,
                     };
                 } else {
                     this.hydrateSelectedTask(payload.task);
@@ -1321,6 +1352,164 @@ export default function listWorkspaceComponent(config) {
             this.notify('Custom field deleted');
         },
 
+        // List Settings & Workflow Automations Rule Builder (When -> If -> Then)
+        async openListSettings(tab = 'structure') {
+            this.listSettingsTab = tab;
+            this.showListSettingsModal = true;
+            if (tab === 'automations' && this.activeListId) {
+                await this.loadListAutomations();
+            }
+        },
+
+        async loadListAutomations() {
+            if (!this.activeListId) return;
+            this.loadingAutomations = true;
+            try {
+                const res = await this.api(`/lists/${this.activeListId}/automations`);
+                this.automations = res.automations || [];
+            } finally {
+                this.loadingAutomations = false;
+            }
+        },
+
+        async createAutomation() {
+            if (!this.activeListId || this.savingAutomation) return;
+
+            const conditions = {};
+            if (this.newAutomation.trigger_event === 'status_changed') {
+                if (this.newAutomation.from_status_id) conditions.from_status_id = Number(this.newAutomation.from_status_id);
+                if (this.newAutomation.to_status_id) conditions.to_status_id = Number(this.newAutomation.to_status_id);
+            } else if (this.newAutomation.trigger_event === 'task_created') {
+                if (this.newAutomation.condition_priority) conditions.priority = this.newAutomation.condition_priority;
+            } else if (this.newAutomation.trigger_event === 'assignee_added') {
+                if (this.newAutomation.condition_assignee_id) conditions.assignee_id = Number(this.newAutomation.condition_assignee_id);
+            }
+
+            const payload = {};
+            if (this.newAutomation.action_type === 'assign_user') {
+                if (!this.newAutomation.action_user_id) {
+                    this.notify('Select a team member to assign', 'error');
+                    return;
+                }
+                payload.user_id = Number(this.newAutomation.action_user_id);
+            } else if (this.newAutomation.action_type === 'change_status') {
+                if (!this.newAutomation.action_status_id) {
+                    this.notify('Select a target status', 'error');
+                    return;
+                }
+                payload.status_id = Number(this.newAutomation.action_status_id);
+            } else if (this.newAutomation.action_type === 'change_priority') {
+                payload.priority = this.newAutomation.action_priority || 'high';
+            } else if (this.newAutomation.action_type === 'add_comment') {
+                const body = (this.newAutomation.action_comment_body || '').trim();
+                if (!body) {
+                    this.notify('Enter comment text for the automated comment', 'error');
+                    return;
+                }
+                payload.comment_body = body;
+                if (this.newAutomation.action_comment_assigned_to) {
+                    payload.assigned_to = Number(this.newAutomation.action_comment_assigned_to);
+                }
+            }
+
+            const autoName = (this.newAutomation.name || '').trim()
+                || this.automationSummary({
+                    trigger_event: this.newAutomation.trigger_event,
+                    trigger_conditions: conditions,
+                    action_type: this.newAutomation.action_type,
+                    action_payload: payload,
+                });
+
+            this.savingAutomation = true;
+            try {
+                const res = await this.api(`/lists/${this.activeListId}/automations`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name: autoName.slice(0, 140),
+                        scope: this.newAutomation.scope || 'list',
+                        is_active: true,
+                        trigger_event: this.newAutomation.trigger_event,
+                        trigger_conditions: conditions,
+                        action_type: this.newAutomation.action_type,
+                        action_payload: payload,
+                    }),
+                });
+                if (res.automation) {
+                    this.automations.unshift(res.automation);
+                }
+                this.newAutomation = {
+                    name: '',
+                    scope: 'list',
+                    trigger_event: 'status_changed',
+                    from_status_id: '',
+                    to_status_id: '',
+                    condition_priority: '',
+                    condition_assignee_id: '',
+                    action_type: 'assign_user',
+                    action_user_id: '',
+                    action_status_id: '',
+                    action_priority: 'high',
+                    action_comment_body: '',
+                    action_comment_assigned_to: '',
+                };
+                this.notify('Automation rule created');
+            } finally {
+                this.savingAutomation = false;
+            }
+        },
+
+        async toggleAutomationActive(rule) {
+            const nextState = !rule.is_active;
+            const res = await this.api(`/automations/${rule.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ is_active: nextState }),
+            });
+            if (res.automation) {
+                const idx = this.automations.findIndex((a) => Number(a.id) === Number(rule.id));
+                if (idx >= 0) this.automations[idx] = res.automation;
+            }
+            this.notify(nextState ? 'Automation activated' : 'Automation paused');
+        },
+
+        async deleteAutomation(ruleId) {
+            await this.api(`/automations/${ruleId}`, { method: 'DELETE' });
+            this.automations = this.automations.filter((a) => Number(a.id) !== Number(ruleId));
+            this.notify('Automation deleted');
+        },
+
+        automationSummary(rule) {
+            const cond = rule?.trigger_conditions || {};
+            const pay = rule?.action_payload || {};
+            const sMap = this.statusMap();
+            const memberName = (id) => this.members.find((m) => Number(m.id) === Number(id))?.name || `User #${id}`;
+            const statusName = (id) => sMap[id]?.name || `Status #${id}`;
+
+            let whenText = 'When event occurs';
+            if (rule.trigger_event === 'status_changed') {
+                const fromPart = cond.from_status_id ? ` from ${statusName(cond.from_status_id)}` : '';
+                const toPart = cond.to_status_id ? ` to ${statusName(cond.to_status_id)}` : '';
+                whenText = `When status changes${fromPart}${toPart}`;
+            } else if (rule.trigger_event === 'task_created') {
+                whenText = cond.priority ? `When ${cond.priority} task is created` : 'When task is created';
+            } else if (rule.trigger_event === 'assignee_added') {
+                whenText = cond.assignee_id ? `When ${memberName(cond.assignee_id)} is assigned` : 'When assignee is added';
+            }
+
+            let thenText = 'run action';
+            if (rule.action_type === 'assign_user') {
+                thenText = `assign ${memberName(pay.user_id)}`;
+            } else if (rule.action_type === 'change_status') {
+                thenText = `move to ${statusName(pay.status_id)}`;
+            } else if (rule.action_type === 'change_priority') {
+                thenText = `set priority to ${this.priorityLabel(pay.priority)}`;
+            } else if (rule.action_type === 'add_comment') {
+                const snippet = String(pay.comment_body || '').slice(0, 40);
+                thenText = `comment “${snippet}${String(pay.comment_body || '').length > 40 ? '…' : ''}”`;
+            }
+
+            return `${whenText} ➔ ${thenText}`;
+        },
+
         // Task CRUD & Drag Operations
         triggerQuickAdd(statusId = null) {
             const targetId = statusId || this.statuses[0]?.id;
@@ -1484,6 +1673,7 @@ export default function listWorkspaceComponent(config) {
 
         // Task Detail Modal
         activityActionPhrase,
+        activityActorName,
         activityRelativeTime,
         activityStatusPillClass,
 
@@ -1497,6 +1687,7 @@ export default function listWorkspaceComponent(config) {
             this.showDependencyForm = false;
             this.showTaskAssigneeMenu = false;
             this.showTaskOverflowMenu = false;
+            this.showRecurrencePanel = false;
             this.closeProofing();
             const res = await this.api(`/tasks/${taskId}`);
             this.hydrateSelectedTask(res.task);
@@ -1620,6 +1811,96 @@ export default function listWorkspaceComponent(config) {
                 assignee_ids: (task.assignees || []).map((u) => Number(u.id)),
                 custom_fields: cfMap,
             };
+            this.hydrateRecurrenceForm(task.recurrence || null);
+        },
+
+        hydrateRecurrenceForm(recurrence) {
+            if (!recurrence) {
+                this.recurrenceForm = {
+                    frequency: 'weekly',
+                    interval: 1,
+                    days_of_week: ['mon'],
+                    day_of_month: new Date().getDate(),
+                    next_run_date: '',
+                    is_active: true,
+                };
+                return;
+            }
+            this.recurrenceForm = {
+                frequency: recurrence.frequency || 'weekly',
+                interval: Number(recurrence.interval || 1),
+                days_of_week: Array.isArray(recurrence.days_of_week) ? [...recurrence.days_of_week] : [],
+                day_of_month: Number(recurrence.day_of_month || 1),
+                next_run_date: recurrence.next_run_at ? String(recurrence.next_run_at).slice(0, 10) : '',
+                is_active: Boolean(recurrence.is_active),
+            };
+        },
+
+        toggleRecurrenceDay(dayKey) {
+            const list = Array.isArray(this.recurrenceForm.days_of_week) ? [...this.recurrenceForm.days_of_week] : [];
+            const idx = list.indexOf(dayKey);
+            if (idx >= 0) {
+                list.splice(idx, 1);
+            } else {
+                list.push(dayKey);
+            }
+            this.recurrenceForm.days_of_week = list;
+        },
+
+        recurrenceSummaryLabel(rec) {
+            if (!rec) return 'Does not repeat';
+            const prefix = rec.is_active ? '' : 'Paused · ';
+            const interval = Number(rec.interval || 1);
+            if (rec.frequency === 'daily') {
+                return `${prefix}${interval === 1 ? 'Daily' : `Every ${interval} days`}`;
+            }
+            if (rec.frequency === 'weekly') {
+                const days = (rec.days_of_week || []).map((d) => d.charAt(0).toUpperCase() + d.slice(1)).join(', ');
+                const base = interval === 1 ? 'Weekly' : `Every ${interval} wks`;
+                return `${prefix}${base}${days ? ` (${days})` : ''}`;
+            }
+            const dom = rec.day_of_month ? ` day ${rec.day_of_month}` : '';
+            return `${prefix}${interval === 1 ? 'Monthly' : `Every ${interval} mos`}${dom}`;
+        },
+
+        async saveTaskRecurrence() {
+            if (!this.selectedTask || this.selectedTask.parent_id || this.savingRecurrence) return;
+            this.savingRecurrence = true;
+            try {
+                const payload = {
+                    frequency: this.recurrenceForm.frequency,
+                    interval: Math.max(1, Number(this.recurrenceForm.interval || 1)),
+                    days_of_week: this.recurrenceForm.frequency === 'weekly' ? (this.recurrenceForm.days_of_week || []) : null,
+                    day_of_month: this.recurrenceForm.frequency === 'monthly' ? Number(this.recurrenceForm.day_of_month || 1) : null,
+                    next_run_at: this.recurrenceForm.next_run_date ? `${this.recurrenceForm.next_run_date} 09:00:00` : null,
+                    is_active: Boolean(this.recurrenceForm.is_active),
+                };
+
+                const res = await this.api(`/tasks/${this.selectedTask.id}/recurrence`, {
+                    method: 'PUT',
+                    body: JSON.stringify(payload),
+                });
+
+                this.selectedTask = { ...this.selectedTask, recurrence: res.recurrence };
+                this.hydrateRecurrenceForm(res.recurrence);
+                this.notify('Recurring schedule saved');
+            } finally {
+                this.savingRecurrence = false;
+            }
+        },
+
+        async removeTaskRecurrence() {
+            if (!this.selectedTask || this.savingRecurrence) return;
+            this.savingRecurrence = true;
+            try {
+                await this.api(`/tasks/${this.selectedTask.id}/recurrence`, { method: 'DELETE' });
+                this.selectedTask = { ...this.selectedTask, recurrence: null };
+                this.hydrateRecurrenceForm(null);
+                this.showRecurrencePanel = false;
+                this.notify('Recurring schedule removed');
+            } finally {
+                this.savingRecurrence = false;
+            }
         },
 
         toggleAssignee(userId) {

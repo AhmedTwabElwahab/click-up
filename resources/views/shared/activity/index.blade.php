@@ -117,11 +117,11 @@
                                 <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
                                     <div class="flex items-start gap-3 min-w-0">
                                         <span class="w-8 h-8 rounded-full bg-indigo-50 border border-indigo-100 text-[#4F46E5] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5"
-                                            x-text="initials(item.user?.name || 'System')"></span>
+                                            x-text="initials(activityActorName(item))"></span>
 
                                         <div class="min-w-0 space-y-1.5">
                                             <p class="text-13 text-slate-700 leading-relaxed break-words">
-                                                <span class="font-semibold text-slate-900" x-text="item.user?.name || 'System'"></span>
+                                                <span class="font-semibold text-slate-900" x-text="activityActorName(item)"></span>
                                                 <span class="mx-1 text-slate-500" x-text="activityActionPhrase(item)"></span>
                                                 <span class="font-semibold text-slate-900" x-text="item.subject_title"></span>
                                             </p>

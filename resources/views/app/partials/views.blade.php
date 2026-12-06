@@ -187,7 +187,14 @@
                 >
             </div>
 
-            <x-ui.button variant="secondary" size="sm" @click="showListSettingsModal = true">
+            <x-ui.button variant="secondary" size="sm" @click="openListSettings('automations')">
+                <svg class="w-3.5 h-3.5 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z" />
+                </svg>
+                <span>Automations</span>
+            </x-ui.button>
+
+            <x-ui.button variant="secondary" size="sm" @click="openListSettings('structure')">
                 + Fields
             </x-ui.button>
         </div>

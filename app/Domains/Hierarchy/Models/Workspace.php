@@ -31,6 +31,18 @@ class Workspace extends Model
             ->exists();
     }
 
+    public function isMemberOrHigher(User $user): bool
+    {
+        if ($this->isOwner($user)) {
+            return true;
+        }
+
+        return $this->users()
+            ->where('users.id', $user->id)
+            ->wherePivotIn('role', ['admin', 'member'])
+            ->exists();
+    }
+
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');

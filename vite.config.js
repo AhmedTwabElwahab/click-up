@@ -29,6 +29,7 @@ export default defineConfig({
         rollupOptions: {
             output: {
                 manualChunks(id) {
+                    if (id.includes('node_modules/chart.js')) return 'vendor-charts';
                     if (id.includes('node_modules/pdfjs-dist')) return 'vendor-pdfjs';
                     if (id.includes('node_modules/@fullcalendar')) return 'vendor-fullcalendar';
                     if (id.includes('node_modules/frappe-gantt')) return 'vendor-gantt';

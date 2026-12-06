@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Domains\Automation\Observers\TaskObserver;
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Domains\Hierarchy\Policies\WorkspaceMemberPolicy;
+use App\Domains\Tasks\Models\Task;
 use App\Domains\TimeTracking\Models\TimeEntry;
 use App\Domains\TimeTracking\Policies\TimeEntryPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -35,6 +37,8 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::policy(Workspace::class, WorkspaceMemberPolicy::class);
         Gate::policy(TimeEntry::class, TimeEntryPolicy::class);
+
+        Task::observe(TaskObserver::class);
 
         $this->configureRateLimiting();
         $this->configureSlowQueryMonitoring();

@@ -19,12 +19,13 @@ class ActivityRecorder
         string $event,
         ?array $properties = null,
         ?int $userId = null,
+        bool $systemActor = false,
     ): void {
         if ($workspaceId !== null && $workspaceId <= 0) {
             return;
         }
 
-        $actorId = $userId ?? Auth::id();
+        $actorId = $systemActor ? null : ($userId ?? Auth::id());
         $resolvedUserId = $actorId ? (int) $actorId : null;
         $resolvedTitle = mb_substr($subjectTitle !== '' ? $subjectTitle : "#{$subjectId}", 0, 255);
         $occurredAt = now()->toDateTimeString();

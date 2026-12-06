@@ -2,6 +2,7 @@
 
 namespace App\Domains\Tasks\Actions;
 
+use App\Domains\Automation\Services\AutomationEngineService;
 use App\Domains\Hierarchy\Models\CustomField;
 use App\Domains\Hierarchy\Models\Status;
 use App\Domains\Hierarchy\Models\TaskList;
@@ -74,7 +75,8 @@ class CreateTaskAction
                 $allowedUsers = $list->workspace->users()
                     ->whereIn('users.id', $data['assignee_ids'])
                     ->get(['users.id', 'users.name']);
-                $task->assignees()->sync($allowedUsers->pluck('id')->all());
+                $attachedIds = $allowedUsers->pluck('id')->all();
+                $task->assignees()->syncWithoutDetaching($attachedIds);
 
                 if ($allowedUsers->isNotEmpty()) {
                     ActivityRecorder::record(
@@ -89,6 +91,10 @@ class CreateTaskAction
                         ],
                         userId: $actor->id,
                     );
+
+                    app(AutomationEngineService::class)->handle($task, 'assignee_added', [
+                        'added_user_ids' => $attachedIds,
+                    ]);
                 }
             }
 
@@ -114,6 +120,7 @@ class CreateTaskAction
             'created_by' => $actor->id,
         ]);
 
+        $task->refresh();
         event(new TaskCreatedEvent($task));
 
         return $task->load(['assignees:id,name,email', 'customFieldValues', 'dependencies', 'subtasks']);

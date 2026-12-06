@@ -1,7 +1,7 @@
 # PROJECT_MAP.md — ClickUp Core Clone (Modular Monolith)
 
-> **آخر تحديث:** 2026-12-04  
-> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking (معزولة لكل Workspace عبر `BelongsToWorkspace`) + Unified **Tools** Domain (6 أدوات تشغيلية ومحاسبية **مشتركة عالمياً** بين جميع المستخدمين المسجلين مع تتبع `created_by`/`updated_by`).
+> **آخر تحديث:** 2026-12-05  
+> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking + Reporting & Automation (Custom Dashboards, Workflow Automations `When -> Then`, Recurring Tasks) (معزولة لكل Workspace عبر `BelongsToWorkspace`) + Unified **Tools** Domain (6 أدوات تشغيلية ومحاسبية **مشتركة عالمياً** بين جميع المستخدمين المسجلين مع تتبع `created_by`/`updated_by`).
 
 ---
 
@@ -16,6 +16,7 @@
   * `Frappe Gantt 0.6+` (المخطط الزمني والتبعيات Dependencies)
   * `FullCalendar 6.1+` (التقويم وإعادة الجدولة بالسحب)
   * `PDF.js 4.x` (عرض ملفات PDF في المتصفح لتثبيت دبابيس المراجعة Proofing Pins)
+  * `Chart.js 4.x` (الرسوم البيانية التفاعلية في Custom Dashboards — محمّل كسولاً في حزمة `vendor-charts`)
 * **Async & Logging:** `QUEUE_CONNECTION=sync` + `BROADCAST_CONNECTION=null` + **Laravel 11 Native `defer()`** (تنفيذ كتابة `ActivityLog` بعد إرسال الاستجابة بـ `0ms` حجب وبدون `queue:work`) + Monolog `BufferHandler` (Async Non-Blocking File Logging)
 
 ---
@@ -49,12 +50,23 @@ app/
 │   │   ├── Policies/               # TimeEntryPolicy (Author or Admin/Owner ownership)
 │   │   ├── Events/                 # TimerStateChangedEvent
 │   │   └── Controllers/            # TimeEntryController
-│   └── Tools/                      # النطاق 5: مركز الأدوات المشترك عالمياً (Global Financial & Retail Ops — auth only)
-│       ├── Traits/                 # TracksToolAuthor (auto created_by / updated_by attribution)
-│       ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (Global — NO BelongsToWorkspace)
-│       ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction
-│       ├── Services/               # SpreadsheetService (PhpSpreadsheet import/RTL Excel exports), ToolsViewContext
-│       └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController
+│   ├── Tools/                      # النطاق 5: مركز الأدوات المشترك عالمياً (Global Financial & Retail Ops — auth only)
+│   │   ├── Traits/                 # TracksToolAuthor (auto created_by / updated_by attribution)
+│   │   ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (Global — NO BelongsToWorkspace)
+│   │   ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction
+│   │   ├── Services/               # SpreadsheetService (PhpSpreadsheet import/RTL Excel exports), ToolsViewContext
+│   │   └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController
+│   ├── Reporting/                  # النطاق 6: لوحات التقارير والرسوم البيانية المخصصة (BelongsToWorkspace)
+│   │   ├── Models/                 # Dashboard, DashboardWidget
+│   │   ├── Services/               # DashboardAggregationService (aggregated SQL KPIs & charts without N+1)
+│   │   └── Controllers/            # DashboardController, DashboardWidgetController
+│   └── Automation/                 # النطاق 7: الأتمتة والمهام المتكررة (BelongsToWorkspace — Zero Daemon)
+│       ├── Models/                 # Automation, TaskRecurrence
+│       ├── Services/               # AutomationEngineService ($isAutomating loop guard + immutable event snapshot)
+│       ├── Observers/              # TaskObserver (task_created, status_changed)
+│       ├── Actions/                # CloneRecurringTaskAction (atomic template clone + schedule advance)
+│       ├── Console/                # ProcessRecurringTasksCommand (`php artisan tasks:process-recurring`)
+│       └── Controllers/            # AutomationController, TaskRecurrenceController
 ├── Http/
 │   ├── Controllers/                # AuthController, WorkspaceController, AppController
 │   └── Middleware/                 # EnsureWorkspaceAccess, SecurityHeaders
@@ -68,18 +80,19 @@ app/
 
 resources/
 ├── js/
-│   ├── app.js                      # Lean Alpine.js entry (~55.5 kB, zero WebSocket vendor chunk)
-│   ├── support/                    # activityFormatter.js
-│   ├── components/                 # listWorkspaceComponent (7s Smart Delta-Polling), workspaceMembersComponent, workspaceActivityComponent, toolsShellComponent
-│   └── views/                      # Lazy-loaded calendarView, ganttView, proofingViewer
+│   ├── app.js                      # Lean Alpine.js entry (~76.4 kB, Chart.js & heavy libs lazy-loaded)
+│   ├── support/                    # activityFormatter.js (incl. System Automation actor & events)
+│   ├── components/                 # listWorkspaceComponent (7s Smart Delta-Polling + Automations + Recurrence), dashboardsComponent, workspaceMembersComponent, workspaceActivityComponent, toolsShellComponent
+│   └── views/                      # Lazy-loaded calendarView, ganttView, proofingViewer, dashboardCharts (Chart.js 4.x)
 └── views/
-    ├── components/ui/              # button, badge, status-icon, shell-sidebar (incl. collapsible Tools nav), shell-topbar
+    ├── components/ui/              # button, badge, status-icon, shell-sidebar (incl. Dashboards + collapsible Tools nav), shell-topbar
     ├── layouts/app.blade.php       # Main Design Shell (Collapsible Sidebar + Top Utility Bar + Quick Search ⌘K)
     ├── auth/                       # login.blade.php, register.blade.php
     ├── hierarchy/members/          # index.blade.php (Workspace User & Role Management)
+    ├── reporting/dashboards/       # index.blade.php (Custom Dashboards & Interactive Chart.js Widgets)
     ├── shared/activity/            # index.blade.php (Workspace Activity Log Timeline)
     ├── tools/                      # layout, index, cashier-inputs, transaction-import, balance-audits, accounting-exports, branch-directory, branch-metrics
-    └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal, proofing-lightbox, hierarchy-modals, dependency-warning-modal)
+    └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal [incl. Repeat picker], proofing-lightbox, hierarchy-modals [incl. When->Then builder], dependency-warning-modal)
 ```
 
 ---
@@ -135,7 +148,7 @@ resources/
 15. **`activity_logs`**:
     * `id`, `workspace_id` (FK nullable nullOnDelete — `NULL` لعمليات نطاق الأدوات المشترك عالمياً), `user_id` (FK nullable nullOnDelete)
     * `subject_type` (`Task` | `Space` | `Folder` | `TaskList` | `Comment` | `Attachment` | `TimeEntry` | `WorkspaceMember` | `ToolBranch` | `ToolCashierInput` | `ToolTransaction` | `ToolCashierAudit` | `ToolAccountingEntry` | `ToolBranchMetric`), `subject_id` (unsignedBigInteger), `subject_title` (string snapshot)
-    * `event` (`created`, `status_changed`, `priority_changed`, `due_date_changed`, `assigned`, `unassigned`, `comment_added`, `proofing_pin_added`, `comment_resolved`, `comment_reopened`, `attachment_added`, `timer_started`, `timer_stopped`, `manual_time_logged`, `member_added`, `member_role_updated`, `member_removed`, `deleted`, `tool_seeded`, `tool_imported`, `tool_exported`)
+    * `event` (`created`, `status_changed`, `priority_changed`, `due_date_changed`, `assigned`, `unassigned`, `comment_added`, `proofing_pin_added`, `comment_resolved`, `comment_reopened`, `attachment_added`, `timer_started`, `timer_stopped`, `manual_time_logged`, `member_added`, `member_role_updated`, `member_removed`, `deleted`, `tool_seeded`, `tool_imported`, `tool_exported`, `automation_executed`, `recurring_task_created`)
     * `properties` (JSON nullable — `{"old": ..., "new": ...}`), `created_at` (timestamp). *(Indexes: `workspace_id, created_at`; `workspace_id, subject_type, subject_id`; `workspace_id, user_id, event`)*.
 
 ### و- نطاق الأدوات الموحّد (`Tools` Domain — مشترك عالمياً لجميع المستخدمين + تتبع `created_by` / `updated_by`)
@@ -148,6 +161,12 @@ resources/
 22. **`tool_accounting_entries`**: `id`, `workspace_id` (nullable), `entry_type` (`network` | `cash`), `account_number`, `analytical_account`, `cost_center`, `debit_local`, `credit_local`, `currency`, `description`, `due_date`, `created_by`, `updated_by`, `timestamps`.
 23. **`tool_metrics`**: `id`, `workspace_id` (nullable), `key` (unique globally), `name`, `category`, `order`, `created_by`, `updated_by`, `timestamps`.
 24. **`tool_branch_metrics`**: `id`, `workspace_id` (nullable), `branch_id` (FK), `metric_id` (FK), `value` (decimal 14,2), `metric_date` (date), `created_by`, `updated_by`, `timestamps`. *(Unique: `branch_id, metric_id, metric_date`)*.
+
+### ز- نطاق التقارير والأتمتة (`Reporting` & `Automation` — معزولة بـ `workspace_id` عبر `BelongsToWorkspace`)
+25. **`dashboards`**: `id`, `workspace_id` (FK), `name`, `created_by` (FK nullable), `timestamps`. *(Index: `workspace_id, created_at`)*.
+26. **`dashboard_widgets`**: `id`, `workspace_id` (FK), `dashboard_id` (FK -> dashboards), `title`, `type` (`tasks_by_status_pie` | `overdue_tasks_bar` | `workload_by_assignee_bar` | `time_tracked_summary` | `budget_custom_field_sum`), `config` (JSON nullable), `grid_span` (`1` | `2`), `order`, `timestamps`. *(Index: `workspace_id, dashboard_id, order`)*.
+27. **`automations`**: `id`, `workspace_id` (FK), `task_list_id` (FK nullable = workspace-wide), `name`, `is_active` (boolean), `trigger_event` (`status_changed` | `task_created` | `assignee_added` | `due_date_passed`), `trigger_conditions` (JSON nullable), `action_type` (`assign_user` | `change_status` | `change_priority` | `add_comment`), `action_payload` (JSON nullable), `created_by` (FK nullable), `timestamps`. *(Index: `workspace_id, is_active, trigger_event, task_list_id`)*.
+28. **`task_recurrences`**: `id`, `workspace_id` (FK), `task_id` (FK unique -> tasks), `frequency` (`daily` | `weekly` | `monthly`), `interval` (unsignedInteger default `1`), `days_of_week` (JSON nullable), `day_of_month` (unsignedTinyInteger nullable), `next_run_at` (timestamp indexed), `last_run_at` (timestamp nullable), `is_active` (boolean default `true`), `created_by` (FK nullable), `timestamps`. *(Index: `is_active, next_run_at`; `workspace_id, is_active`)*.
 
 ---
 
@@ -171,6 +190,9 @@ resources/
    * مزامنة الواجهة الحية تتم عبر مسار `GET /lists/{list}/sync?since={iso}&hash={state_hash}` كل `7` ثوانٍ داخل `listWorkspaceComponent.js` مع حارس الرؤية والسحب (`document.hidden || isDragging`) ومزامنة فورية عند عودة التبويب (`visibilitychange`).
    * عند عدم وجود تغييرات، يرجع الخادم `204 No Content` (`0 bytes`)، وعند حدوث تغييرات يرجع `updated_tasks` المتغيرة فقط مع `existing_task_ids` ليتم دمجها موضعياً دون إغلاق النوافذ أو مسح الحقول المفتوحة أو تصفير المؤقت الحي.
    * تسجيل النشاطات (`LogsActivity` → `ActivityRecorder`) يلتقط القيم الأولية ويؤجل الكتابة إلى ما بعد إرسال الاستجابة باستخدام `Illuminate\Support\defer()` (`0ms` حجب وبدون `queue:work`).
+7. **Workflow Automations & Recurring Tasks (Zero-Daemon Shared Hosting):**
+   * يُنفّذ `AutomationEngineService` قواعد `When -> Then` المتزامنة عبر `TaskObserver` (`task_created`, `status_changed`) وعند إسناد الأعضاء (`assignee_added` في `CreateTaskAction` و`TaskController::update`) مع حارس static `$isAutomating` لمنع الحلقات اللانهائية ولقطة حدث ثابتة (`$eventSnapshot`) تمنع تفعيل القواعد المتبادلة داخل نفس الدورة، ويُسجّل كل تنفيذ بـ `user_id = null` (`systemActor: true` → `"System Automation"`).
+   * يعمل الأمر `php artisan tasks:process-recurring` كل دقيقة عبر `routes/console.php` (`withoutOverlapping`) ويستنسخ المهمة القالب + الفرعيات + الحقول المخصصة + المسندين داخل Transaction مقفول بـ `lockForUpdate()` مع تقديم `next_run_at` بضمان عدم التكرار (`Idempotent`) باستخدام مهمة Cron واحدة فقط على الاستضافة (`* * * * * php artisan schedule:run`).
 
 ---
 
@@ -206,16 +228,28 @@ resources/
 | `GET/POST` | `/tools/accounting-exports` | توليد ومعاينة قيود الشبكة والكاش ERP (22 عموداً) وتصدير Excel للقيود وجرد الصناديق (`?export=...`) |
 | `GET/POST/PATCH/DELETE` | `/tools/branch-directory` | إدارة الفروع وأجهزة نقاط البيع (`devices`) وربط أرقام الكاشيرات (`cashier-users`) |
 | `GET/POST/DELETE` | `/tools/branch-metrics` | إدخال يومي لمؤشرات أداء الفروع وإدارة المقاييس وتصدير تقارير Excel مفلترة بالتاريخ |
+| `GET/POST` | `/dashboards` | عرض وإدارة لوحات التقارير المخصصة (`Custom Dashboards`) معزولة لكل مساحة عمل |
+| `GET/PATCH/DELETE` | `/dashboards/{dashboard}` | جلب بيانات الودجات المجمّعة وإعادة تسمية أو حذف لوحة تقارير |
+| `POST/PATCH/DELETE` | `/dashboards/{dashboard}/widgets` & `/dashboard-widgets/{widget}` | إضافة وتعديل وترتيب (`.../reorder`) وحذف ودجات `Chart.js` وKPI (`status`, `overdue`, `workload`, `time`, `budget`) |
+| `GET/POST` | `/lists/{list}/automations` | جلب وإنشاء قواعد الأتمتة (`When -> If -> Then`) على مستوى القائمة أو مساحة العمل |
+| `PATCH/DELETE` | `/automations/{automation}` | تفعيل/إيقاف (`is_active`) أو تعديل أو حذف قاعدة أتمتة |
+| `PUT/DELETE` | `/tasks/{task}/recurrence` | إعداد أو إزالة جدول تكرار المهمة (`Daily` / `Weekly` / `Monthly` + أيام الأسبوع + تاريخ التشغيل القادم) |
 
 ---
 
 ## 6. [ORPHANS & PENDING] — سجل التتبع وحالة التنفيذ
 
-*(فارغ — تم إتمام جميع مراحل التصميم من `design.pdf` (Steps 1–3) وترحيل نطاق `Tools` بالكامل والتحقق منه دون أي عناصر يتيمة أو معلقة)*
+*(فارغ — تم إتمام جميع مراحل التصميم وترحيل نطاق `Tools` وحارس الاعتماديات ووحدة **Reporting & Automation (Steps 1–3)** بالكامل والتحقق منها دون أي عناصر يتيمة أو معلقة)*
 
 ---
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
+
+- [x] **Reporting & Automation — Step 3 (Custom Dashboards `Chart.js 4.x`, `When -> Then` Rule Builder & Task Recurrence UI):** تثبيت `chart.js` وتقسيمها كسولاً في `vite.config.js` (`vendor-charts` + `dashboardCharts.js` للحفاظ على `app.js` بحجم `76.39 kB` < `200 kB`) + بناء `DashboardAggregationService` (تجميع SQL مجمّع بدون N+1 وعزل صارم للـ 5 أنواع Widgets مع نطاق Workspace/Space/List وDate Range والحقول الرقمية/المالية) + `DashboardController` و`DashboardWidgetController` (`/dashboards*` + إعادة الترتيب بالسحب والأزرار وحماية دور `guest` بـ `403`) + واجهة `reporting/dashboards/index.blade.php` و`dashboardsComponent.js` ورابط `Dashboards` في الـ Sidebar + بناء `AutomationController` (`/lists/{list}/automations`, `/automations/{automation}`) وواجهة **When ➔ If ➔ Then** مع مفتاح Active/Pause داخل إعدادات القائمة + بناء `TaskRecurrenceController` (`/tasks/{task}/recurrence` مع منع التكرار على المهام الفرعية بـ `422`) وتحميل `recurrence` في `TaskController::show` ومحدد **Repeat / Recurring** (Daily/Weekly بأزرار الأيام/Monthly) داخل `task-modal.blade.php` + عرض اسم `"System Automation"` وأحداث الأتمتة والتكرار في سجل النشاطات (`ActivityLogController`, `activityFormatter.js`) + التحقق بـ TDD في `ReportingDashboardsAndAutomationUiTest` (57/57 اختبار مُنفّذ ناجح — 791 assertion + بناء Vite إنتاجي نظيف بدون Regression).
+
+- [x] **Reporting & Automation — Step 2 (Automation Engine, Observer & Recurring Tasks Cron):** بناء `AutomationEngineService` (حماية الحلقة اللانهائية `$isAutomating` + لقطة حدث ثابتة `$eventSnapshot` + شروط `from_status_id`/`to_status_id`/`priority`/`assignee_id` + إجراءات `assign_user`/`change_status`/`change_priority`/`add_comment` مع عزل صارم لكل مساحة عمل وتسجيل `Log::info/error` و`ActivityRecorder` بـ `systemActor: true` → `user_id = null` `"System Automation"`) + ربط `TaskObserver` في `AppServiceProvider` وحدث `assignee_added` في `CreateTaskAction` و`TaskController::update` وحماية `MoveTaskStatusAction` + بناء `CloneRecurringTaskAction` (`lockForUpdate()` داخل Transaction لاستنساخ المهمة والفرعيات والحقول المخصصة والمسندين وتقديم `next_run_at` دون تكرار) + تسجيل أمر `php artisan tasks:process-recurring` (`ProcessRecurringTasksCommand`) في `bootstrap/app.php` وجدولته كل دقيقة في `routes/console.php` (`withoutOverlapping`) + التحقق بـ TDD في `AutomationEngineAndRecurringTasksTest` (53/53 اختبار مُنفّذ ناجح — 720 assertion).
+
+- [x] **Reporting & Automation — Step 1 (Migrations & Models):** إنشاء ترحيلات `2026_01_01_000012_create_reporting_tables.php` (`dashboards`, `dashboard_widgets`) و`2026_01_01_000013_create_automation_tables.php` (`automations`, `task_recurrences`) بفهارس تغطية جاهزة للاستضافة المشتركة + بناء النماذج الأربعة (`Dashboard`, `DashboardWidget`, `Automation`, `TaskRecurrence`) بعزل صارم لكل مساحة عمل عبر `BelongsToWorkspace` وتسجيل `LogsActivity` (`defer()`) وحساب `calculateNextRunAt()` للتكرار اليومي والأسبوعي والشهري (بمعالجة الأشهر القصيرة دون تجاوز) + ربط العلاقات العكسية (`Task::recurrence()`, `TaskList::automations()`) + التحقق بـ TDD في `ReportingAndAutomationSchemaTest` (49/49 اختبار مُنفّذ ناجح — 679 assertion).
 
 - [x] **Task Dependencies Guard, Circular Loop Prevention & Warning Modal (`Tasks` Domain):** بناء خدمة `TaskDependencyGuard` واستثناء `BlockedTaskTransitionException` لمنع الربط الدائري العابر (`A → B → C → A` وكلا النوعين `waiting_on`/`blocking` بـ `422`) وحماية انتقال حالة المهام المحجوبة إلى `in_progress` أو `closed` في `MoveTaskStatusAction` و`TaskController::update` بإرجاع `409 Conflict` مهيكل (`blocking_tasks: [{ id, title, status_name }]`) ما لم يُمرَّر `force_override: true` + تحديث تلقائي للمهام التابعة عند تغيير حالة المهمة المانعة + إضافة `is_blocked` و`blocking_tasks_count` و`blocking_tasks` في `/projection` و`/sync` بـ `0` استعلام SQL إضافي + إضافة شارات `Waiting on X task(s)` في `List` و`Kanban` و`Task Modal` وبناء نافذة التحذير التفاعلية `dependency-warning-modal.blade.php` مع الاعتراض الفوري في `listWorkspaceComponent.js` والتراجع السلس عند الإلغاء والتجاوز المؤكد بـ `force_override: true` + التحقق بـ TDD في `TaskDependencyGuardTest` (47/47 اختبار مُنفّذ ناجح — 654 assertion + بناء Vite بـ `app.js` حجم `58.46 kB`).
 
