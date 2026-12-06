@@ -42,6 +42,10 @@ export function activityDayLabel(iso) {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+export function activityActorName(log) {
+    return log?.user?.name || log?.properties?.actor_label || 'System Automation';
+}
+
 export function activityEventLabel(event) {
     return {
         created: 'Created',
@@ -68,6 +72,8 @@ export function activityEventLabel(event) {
         tool_seeded: 'Tools seeded',
         tool_imported: 'Data imported',
         tool_exported: 'Report exported',
+        automation_executed: 'Automation executed',
+        recurring_task_created: 'Recurring task created',
     }[event] || event;
 }
 
@@ -122,6 +128,10 @@ export function activityActionPhrase(log) {
             return 'imported data into';
         case 'tool_exported':
             return 'generated Excel export for';
+        case 'automation_executed':
+            return `ran rule “${props.automation_name || 'Automation'}” (${props.action_type || 'action'}) on`;
+        case 'recurring_task_created':
+            return `generated recurring task (${props.frequency || 'scheduled'})`;
         default:
             return `updated ${subject}`;
     }

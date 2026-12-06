@@ -250,6 +250,22 @@
                         >
                     </div>
 
+                    {{-- Repeat / Recurring Schedule Trigger (Top-level tasks only) --}}
+                    <div x-show="selectedTask && !selectedTask.parent_id" class="flex items-center justify-between gap-3">
+                        <span class="text-ink-faint shrink-0">Repeat</span>
+                        <button
+                            type="button"
+                            @click="showRecurrencePanel = !showRecurrencePanel"
+                            class="inline-flex items-center gap-1.5 text-13 font-medium truncate transition text-right"
+                            :class="selectedTask?.recurrence?.is_active ? 'text-[#4F46E5] hover:underline' : 'text-ink-muted hover:text-ink-primary'"
+                        >
+                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+                            </svg>
+                            <span class="truncate" x-text="recurrenceSummaryLabel(selectedTask?.recurrence)"></span>
+                        </button>
+                    </div>
+
                     {{-- Dynamic List Custom Fields (Type, Effort, Currency, etc.) --}}
                     <template x-for="field in customFields" :key="'modal-cf-' + field.id">
                         <div class="flex items-center justify-between gap-3">
@@ -278,6 +294,122 @@
                             </template>
                         </div>
                     </template>
+                </div>
+
+                {{-- Repeat / Recurring Task Schedule Configurator (Top-level tasks) --}}
+                <div
+                    data-recurrence-picker
+                    x-show="selectedTask && !selectedTask.parent_id && showRecurrencePanel"
+                    x-cloak
+                    :class="taskModalTab === 'details' ? 'block' : 'hidden lg:block'"
+                    class="rounded-xl border border-indigo-200/80 bg-[#F8FAFC] p-4 space-y-3.5"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#4F46E5]">Repeat / Recurring</span>
+                            <span x-show="selectedTask?.recurrence?.next_run_at"
+                                class="text-[11px] px-2 py-0.5 rounded-md bg-white border border-[#E2E8F0] text-slate-600 tabular-nums"
+                                x-text="`Next run: ${formatFullDate(selectedTask?.recurrence?.next_run_at)}`"></span>
+                        </div>
+                        <button type="button" @click="showRecurrencePanel = false" class="text-xs text-slate-400 hover:text-slate-700">✕</button>
+                    </div>
+
+                    {{-- Frequency Selector Pills --}}
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <template x-for="freq in [{k:'daily',l:'Daily'},{k:'weekly',l:'Weekly'},{k:'monthly',l:'Monthly'}]" :key="freq.k">
+                            <button
+                                type="button"
+                                @click="recurrenceForm.frequency = freq.k"
+                                class="px-3 py-1.5 rounded-lg text-xs font-medium border transition"
+                                :class="recurrenceForm.frequency === freq.k
+                                    ? 'bg-[#4F46E5] border-[#4F46E5] text-white'
+                                    : 'bg-white border-[#E2E8F0] text-slate-600 hover:bg-slate-50'"
+                                x-text="freq.l"
+                            ></button>
+                        </template>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[10.5px] font-medium text-slate-500 mb-1">Repeat every</label>
+                            <div class="flex items-center gap-2">
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="365"
+                                    x-model.number="recurrenceForm.interval"
+                                    class="w-20 text-base sm:text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-[#4F46E5]"
+                                >
+                                <span class="text-xs text-slate-600"
+                                    x-text="recurrenceForm.frequency === 'daily' ? 'day(s)' : (recurrenceForm.frequency === 'weekly' ? 'week(s)' : 'month(s)')"></span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-[10.5px] font-medium text-slate-500 mb-1">Next scheduled run date</label>
+                            <input
+                                type="date"
+                                x-model="recurrenceForm.next_run_date"
+                                class="w-full text-base sm:text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-[#4F46E5]"
+                            >
+                        </div>
+                    </div>
+
+                    {{-- Weekly Weekday Pills --}}
+                    <div x-show="recurrenceForm.frequency === 'weekly'" class="space-y-1.5">
+                        <label class="block text-[10.5px] font-medium text-slate-500">Repeat on weekdays</label>
+                        <div class="flex flex-wrap gap-1.5">
+                            <template x-for="day in [{k:'mon',l:'Mon'},{k:'tue',l:'Tue'},{k:'wed',l:'Wed'},{k:'thu',l:'Thu'},{k:'fri',l:'Fri'},{k:'sat',l:'Sat'},{k:'sun',l:'Sun'}]" :key="day.k">
+                                <button
+                                    type="button"
+                                    @click="toggleRecurrenceDay(day.k)"
+                                    class="px-2.5 py-1 rounded-lg text-xs font-medium border transition"
+                                    :class="(recurrenceForm.days_of_week || []).includes(day.k)
+                                        ? 'bg-indigo-50 border-[#4F46E5] text-[#4F46E5] font-semibold'
+                                        : 'bg-white border-[#E2E8F0] text-slate-600 hover:bg-slate-50'"
+                                    x-text="day.l"
+                                ></button>
+                            </template>
+                        </div>
+                    </div>
+
+                    {{-- Monthly Day of Month --}}
+                    <div x-show="recurrenceForm.frequency === 'monthly'" class="space-y-1">
+                        <label class="block text-[10.5px] font-medium text-slate-500">Day of month (1–31)</label>
+                        <input
+                            type="number"
+                            min="1"
+                            max="31"
+                            x-model.number="recurrenceForm.day_of_month"
+                            class="w-24 text-base sm:text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 tabular-nums outline-none focus:border-[#4F46E5]"
+                        >
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
+                        <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                            <input type="checkbox" x-model="recurrenceForm.is_active" class="rounded border-slate-300 text-[#4F46E5]">
+                            <span>Schedule active</span>
+                        </label>
+
+                        <div class="flex items-center gap-2">
+                            <button
+                                type="button"
+                                x-show="selectedTask?.recurrence"
+                                @click="removeTaskRecurrence()"
+                                :disabled="savingRecurrence"
+                                class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 transition"
+                            >
+                                Remove repeat
+                            </button>
+                            <button
+                                type="button"
+                                @click="saveTaskRecurrence()"
+                                :disabled="savingRecurrence"
+                                class="px-3.5 py-1.5 rounded-lg bg-[#4F46E5] hover:bg-indigo-700 text-white text-xs font-semibold shadow-card disabled:opacity-50 transition"
+                                x-text="savingRecurrence ? 'Saving…' : 'Save schedule'"
+                            ></button>
+                        </div>
+                    </div>
                 </div>
 
                 {{-- TIME TRACKING Card (Task-Level Only — Mobile Time Tab + Desktop Left Column) --}}
@@ -813,7 +945,7 @@
                                 <span class="absolute -left-[16px] top-4 w-2 h-2 rounded-full bg-brand-600 ring-4 ring-surface-subtle"></span>
 
                                 <div class="flex items-center justify-between gap-2 text-2xs">
-                                    <span class="font-semibold text-ink-primary truncate" x-text="log.user?.name || 'System'"></span>
+                                    <span class="font-semibold text-ink-primary truncate" x-text="activityActorName(log)"></span>
                                     <span class="text-ink-faint tabular-nums shrink-0" x-text="activityRelativeTime(log.created_at)"></span>
                                 </div>
 

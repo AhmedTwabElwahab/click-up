@@ -10,6 +10,7 @@
         "@fullcalendar/daygrid": "^6.1.15",
         "@fullcalendar/interaction": "^6.1.15",
         "alpinejs": "^3.14.8",
+        "chart.js": "^4.6.2",
         "frappe-gantt": "^0.6.1",
         "pdfjs-dist": "^4.8.69",
         "sortablejs": "^1.15.6"

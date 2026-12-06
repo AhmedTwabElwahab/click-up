@@ -1,5 +1,7 @@
 <?php
 
+use App\Domains\Automation\Controllers\AutomationController;
+use App\Domains\Automation\Controllers\TaskRecurrenceController;
 use App\Domains\Collaboration\Controllers\AttachmentController;
 use App\Domains\Collaboration\Controllers\CommentController;
 use App\Domains\Hierarchy\Controllers\CustomFieldController;
@@ -8,6 +10,8 @@ use App\Domains\Hierarchy\Controllers\SpaceController;
 use App\Domains\Hierarchy\Controllers\StatusController;
 use App\Domains\Hierarchy\Controllers\TaskListController;
 use App\Domains\Hierarchy\Controllers\WorkspaceMemberController;
+use App\Domains\Reporting\Controllers\DashboardController;
+use App\Domains\Reporting\Controllers\DashboardWidgetController;
 use App\Domains\Tasks\Controllers\ListViewDataController;
 use App\Domains\Tasks\Controllers\TaskController;
 use App\Domains\TimeTracking\Controllers\TimeEntryController;
@@ -158,4 +162,23 @@ Route::middleware(['auth', 'workspace'])->group(function () {
     Route::post('/tasks/{task}/time-entries', [TimeEntryController::class, 'storeManual'])->middleware('throttle:workspace-mutations')->name('time-entries.store');
     Route::patch('/time-entries/{timeEntry}', [TimeEntryController::class, 'update'])->middleware('throttle:workspace-mutations')->name('time-entries.update');
     Route::delete('/time-entries/{timeEntry}', [TimeEntryController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('time-entries.destroy');
+
+    // Reporting: Custom Dashboards & Widgets (Tenant-Isolated)
+    Route::get('/dashboards', [DashboardController::class, 'index'])->name('dashboards.index');
+    Route::post('/dashboards', [DashboardController::class, 'store'])->middleware('throttle:workspace-mutations')->name('dashboards.store');
+    Route::get('/dashboards/{dashboard}', [DashboardController::class, 'show'])->name('dashboards.show');
+    Route::patch('/dashboards/{dashboard}', [DashboardController::class, 'update'])->middleware('throttle:workspace-mutations')->name('dashboards.update');
+    Route::delete('/dashboards/{dashboard}', [DashboardController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('dashboards.destroy');
+    Route::post('/dashboards/{dashboard}/widgets', [DashboardWidgetController::class, 'store'])->middleware('throttle:workspace-mutations')->name('dashboards.widgets.store');
+    Route::patch('/dashboards/{dashboard}/widgets/reorder', [DashboardWidgetController::class, 'reorder'])->middleware('throttle:workspace-mutations')->name('dashboards.widgets.reorder');
+    Route::patch('/dashboard-widgets/{widget}', [DashboardWidgetController::class, 'update'])->middleware('throttle:workspace-mutations')->name('dashboard-widgets.update');
+    Route::delete('/dashboard-widgets/{widget}', [DashboardWidgetController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('dashboard-widgets.destroy');
+
+    // Automation: Workflow Rules (When -> Then) & Recurring Tasks
+    Route::get('/lists/{list}/automations', [AutomationController::class, 'index'])->name('lists.automations.index');
+    Route::post('/lists/{list}/automations', [AutomationController::class, 'store'])->middleware('throttle:workspace-mutations')->name('lists.automations.store');
+    Route::patch('/automations/{automation}', [AutomationController::class, 'update'])->middleware('throttle:workspace-mutations')->name('automations.update');
+    Route::delete('/automations/{automation}', [AutomationController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('automations.destroy');
+    Route::put('/tasks/{task}/recurrence', [TaskRecurrenceController::class, 'upsert'])->middleware('throttle:workspace-mutations')->name('tasks.recurrence.upsert');
+    Route::delete('/tasks/{task}/recurrence', [TaskRecurrenceController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('tasks.recurrence.destroy');
 });

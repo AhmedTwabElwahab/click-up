@@ -36,6 +36,8 @@ class ActivityLogController extends Controller
         'member_added',
         'member_role_updated',
         'member_removed',
+        'automation_executed',
+        'recurring_task_created',
     ];
 
     public function index(Request $request): View|JsonResponse

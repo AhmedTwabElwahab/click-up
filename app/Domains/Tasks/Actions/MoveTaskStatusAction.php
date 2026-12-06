@@ -49,6 +49,9 @@ class MoveTaskStatusAction
 
             if (! empty($orderedIds)) {
                 foreach (array_values($orderedIds) as $index => $id) {
+                    if ((int) $id === $task->id && (int) $task->status_id !== $statusId) {
+                        continue;
+                    }
                     Task::where('id', (int) $id)
                         ->where('task_list_id', $task->task_list_id)
                         ->update(['status_id' => $statusId, 'order' => $index]);

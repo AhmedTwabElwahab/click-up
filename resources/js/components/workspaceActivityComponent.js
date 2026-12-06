@@ -1,5 +1,6 @@
 import {
     activityActionPhrase,
+    activityActorName,
     activityDayLabel,
     activityEventLabel,
     activityRelativeTime,
@@ -23,6 +24,7 @@ export default function workspaceActivityComponent(config) {
         loadingMore: false,
 
         activityActionPhrase,
+        activityActorName,
         activityEventLabel,
         activityRelativeTime,
         activityStatusPillClass,

@@ -2,6 +2,7 @@
 
 namespace App\Domains\Tasks\Controllers;
 
+use App\Domains\Automation\Services\AutomationEngineService;
 use App\Domains\Hierarchy\Models\CustomField;
 use App\Domains\Hierarchy\Models\Status;
 use App\Domains\Hierarchy\Models\TaskList;
@@ -62,6 +63,7 @@ class TaskController extends Controller
             'comments.resolver:id,name',
             'comments.attachment:id,file_name,mime_type',
             'timeEntries.user:id,name,email',
+            'recurrence',
         ]);
 
         $blockingTasks = $dependencyGuard->incompleteBlockingTasks($task);
@@ -151,6 +153,10 @@ class TaskController extends Controller
                         event: 'assigned',
                         properties: ['task_id' => $task->parent_id ?: $task->id, 'users' => $addedNames],
                     );
+
+                    app(AutomationEngineService::class)->handle($task, 'assignee_added', [
+                        'added_user_ids' => $syncChanges['attached'],
+                    ]);
                 }
 
                 if (! empty($syncChanges['detached'])) {
