@@ -111,6 +111,13 @@ class ToolsViewContext
                 'route' => 'tools.branch-metrics.index',
                 'desc' => 'Track daily sales KPIs per branch and export date-filtered Excel summaries.',
             ],
+            [
+                'slug' => 'bank-reconciliation',
+                'label' => 'Bank Reconciliation',
+                'ar_label' => 'التسوية البنكية',
+                'route' => 'tools.bank-reconciliation.index',
+                'desc' => 'Automated 4-pass CPA reconciliation between Onyx ERP ledger and Al Rajhi bank statements.',
+            ],
         ];
     }
 }

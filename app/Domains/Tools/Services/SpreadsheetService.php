@@ -24,6 +24,30 @@ use Throwable;
 
 class SpreadsheetService
 {
+    public const ONYX_JOURNAL_HEADERS = [
+        'رقم الحساب',
+        'الحساب التحليلي',
+        'البيان',
+        'مدين محلي',
+        'مدين أجنبي',
+        'دائن محلي',
+        'دائن أجنبي',
+        'العملة',
+        'مركز التكلفة',
+        'رقم المشروع',
+        'رقم النشاط',
+        'رقم المرجع',
+        'الفرع المستفيد',
+        'رقم المستفيد',
+        'رقم المديونية',
+        'طريقة احتساب الضريبة',
+        'رقم العقد',
+        'رقم الدفعة',
+        'المندوب',
+        'رقم المحصل',
+        'رقم المسوق',
+        'تاريخ الإستحقاق',
+    ];
     /**
      * Read heading-keyed rows from .xlsx, .xls, or .csv without any background daemon.
      *
@@ -84,11 +108,16 @@ class SpreadsheetService
             }
         }
 
-        $value = trim((string) $rawDate);
-        foreach (['Y-m-d', 'j/m/Y', 'd/m/Y', 'n/j/Y', 'm/d/Y'] as $format) {
+        $value = strtr(trim((string) $rawDate), [
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+        ]);
+        $dateOnly = trim(explode(' ', $value)[0] ?? $value);
+
+        foreach (['Y-m-d', 'Y/m/d', 'Y/n/j', 'd/m/Y', 'j/m/Y', 'd-m-Y', 'j-m-Y', 'n/j/Y', 'm/d/Y'] as $format) {
             try {
-                $parsed = Carbon::createFromFormat($format, $value);
-                if ($parsed !== false) {
+                $parsed = Carbon::createFromFormat("!{$format}", $dateOnly);
+                if ($parsed !== false && $parsed->year >= 1990 && $parsed->year <= 2100) {
                     return $parsed;
                 }
             } catch (Throwable) {
@@ -115,30 +144,7 @@ class SpreadsheetService
         $sheet->setRightToLeft(true);
         $sheet->setTitle('Entries');
 
-        $headings = [
-            'رقم الحساب',
-            'الحساب التحليلي',
-            'البيان',
-            'مدين محلي',
-            'مدين أجنبي',
-            'دائن محلي',
-            'دائن أجنبي',
-            'العملة',
-            'مركز التكلفة',
-            'رقم المشروع',
-            'رقم النشاط',
-            'رقم المرجع',
-            'الفرع المستفيد',
-            'رقم المستفيد',
-            'رقم المديونية',
-            'طريقة احتساب الضريبة',
-            'رقم العقد',
-            'رقم الدفعة',
-            'المندوب',
-            'رقم المحصل',
-            'رقم المسوق',
-            'تاريخ الإستحقاق',
-        ];
+        $headings = self::ONYX_JOURNAL_HEADERS;
 
         $sheet->fromArray($headings, null, 'A1');
         $sheet->getStyle('A1:V1')->getFont()->setBold(true);
@@ -439,7 +445,7 @@ class SpreadsheetService
         return $this->streamXlsx($spreadsheet, $filename);
     }
 
-    private function streamXlsx(Spreadsheet $spreadsheet, string $filename): StreamedResponse
+    public function streamXlsx(Spreadsheet $spreadsheet, string $filename): StreamedResponse
     {
         return response()->streamDownload(function () use ($spreadsheet): void {
             $writer = new Xlsx($spreadsheet);

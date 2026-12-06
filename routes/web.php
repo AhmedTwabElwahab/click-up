@@ -13,6 +13,7 @@ use App\Domains\Tasks\Controllers\TaskController;
 use App\Domains\TimeTracking\Controllers\TimeEntryController;
 use App\Domains\Tools\Controllers\AccountingExportController;
 use App\Domains\Tools\Controllers\BalanceAuditController;
+use App\Domains\Tools\Controllers\BankReconciliationController;
 use App\Domains\Tools\Controllers\BranchDirectoryController;
 use App\Domains\Tools\Controllers\BranchMetricController;
 use App\Domains\Tools\Controllers\CashierInputController;
@@ -49,8 +50,11 @@ Route::middleware(['auth', 'maintenance.access'])->group(function () {
         Route::patch('/cashier-inputs/{cashierInput}', [CashierInputController::class, 'update'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.update');
         Route::delete('/cashier-inputs/{cashierInput}', [CashierInputController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('cashier-inputs.destroy');
 
-        // 2. POS Transaction Import
+        // 2. POS Transaction Import & Al Rajhi Bank Statement Parser / Onyx Commission Export
         Route::get('/transaction-import', [TransactionImportController::class, 'index'])->name('transaction-import.index');
+        Route::post('/transaction-import/preview', [TransactionImportController::class, 'preview'])->middleware('throttle:uploads')->name('transaction-import.preview');
+        Route::post('/transaction-import/export-commissions', [TransactionImportController::class, 'exportCommissions'])->middleware('throttle:uploads')->name('transaction-import.export-commissions');
+        Route::post('/transaction-import/map-device', [TransactionImportController::class, 'mapDevice'])->middleware('throttle:workspace-mutations')->name('transaction-import.map-device');
         Route::post('/transaction-import', [TransactionImportController::class, 'import'])->middleware('throttle:uploads')->name('transaction-import.import');
         Route::delete('/transaction-import/{transaction}', [TransactionImportController::class, 'destroy'])->middleware('throttle:workspace-mutations')->name('transaction-import.destroy');
 
@@ -85,6 +89,12 @@ Route::middleware(['auth', 'maintenance.access'])->group(function () {
         Route::get('/branch-metrics', [BranchMetricController::class, 'index'])->name('branch-metrics.index');
         Route::post('/branch-metrics/import', [BranchMetricController::class, 'import'])->middleware('throttle:workspace-mutations')->name('branch-metrics.import');
         Route::get('/branch-metrics/export', [BranchMetricController::class, 'export'])->name('branch-metrics.export');
+
+        // 7. Bank Reconciliation (CPA 4-Pass Onyx ERP × Al Rajhi Bank)
+        Route::get('/bank-reconciliation', [BankReconciliationController::class, 'index'])->name('bank-reconciliation.index');
+        Route::post('/bank-reconciliation/analyze', [BankReconciliationController::class, 'analyze'])->middleware('throttle:uploads')->name('bank-reconciliation.analyze');
+        Route::post('/bank-reconciliation/export-statement', [BankReconciliationController::class, 'exportStatement'])->middleware('throttle:uploads')->name('bank-reconciliation.export-statement');
+        Route::post('/bank-reconciliation/export-onyx', [BankReconciliationController::class, 'exportOnyxAdjustments'])->middleware('throttle:uploads')->name('bank-reconciliation.export-onyx');
     });
 });
 

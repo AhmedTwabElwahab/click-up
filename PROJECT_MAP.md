@@ -1,7 +1,11 @@
 # PROJECT_MAP.md — ClickUp Core Clone (Modular Monolith)
 
 > **آخر تحديث:** 2026-12-06  
+<<<<<<< Updated upstream
 > **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking (معزولة لكل Workspace عبر `BelongsToWorkspace`) + Unified **Tools** Domain (6 أدوات تشغيلية ومحاسبية **مشتركة عالمياً** بين جميع المستخدمين المسجلين مع تتبع `created_by`/`updated_by`).
+=======
+> **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking + Reporting & Automation (Custom Dashboards, Workflow Automations `When -> Then`, Recurring Tasks) (معزولة لكل Workspace عبر `BelongsToWorkspace`) + Unified **Tools** Domain (7 أدوات تشغيلية ومحاسبية **مشتركة عالمياً** بين جميع المستخدمين المسجلين مع تتبع `created_by`/`updated_by`).
+>>>>>>> Stashed changes
 
 ---
 
@@ -49,12 +53,32 @@ app/
 │   │   ├── Policies/               # TimeEntryPolicy (Author or Admin/Owner ownership)
 │   │   ├── Events/                 # TimerStateChangedEvent
 │   │   └── Controllers/            # TimeEntryController
+<<<<<<< Updated upstream
 │   └── Tools/                      # النطاق 5: مركز الأدوات المشترك عالمياً (Global Financial & Retail Ops — auth only)
 │       ├── Traits/                 # TracksToolAuthor (auto created_by / updated_by attribution)
 │       ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (Global — NO BelongsToWorkspace)
 │       ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction
 │       ├── Services/               # SpreadsheetService (PhpSpreadsheet import/RTL Excel exports), ToolsViewContext
 │       └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController
+=======
+│   ├── Tools/                      # النطاق 5: مركز الأدوات المشترك عالمياً (Global Financial & Retail Ops — auth only)
+│   │   ├── Traits/                 # TracksToolAuthor (auto created_by / updated_by attribution)
+│   │   ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (Global — NO BelongsToWorkspace)
+│   │   ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction, AlRajhiBankStatementParser, ExportBankCommissionAction, BankReconciliationParser, BankReconciliationAction, ExportBankReconciliationAction
+│   │   ├── Services/               # SpreadsheetService (PhpSpreadsheet import/RTL Excel exports), ToolsViewContext
+│   │   └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController, BankReconciliationController
+│   ├── Reporting/                  # النطاق 6: لوحات التقارير والرسوم البيانية المخصصة (BelongsToWorkspace)
+│   │   ├── Models/                 # Dashboard, DashboardWidget
+│   │   ├── Services/               # DashboardAggregationService (aggregated SQL KPIs & charts without N+1)
+│   │   └── Controllers/            # DashboardController, DashboardWidgetController
+│   └── Automation/                 # النطاق 7: الأتمتة والمهام المتكررة (BelongsToWorkspace — Zero Daemon)
+│       ├── Models/                 # Automation, TaskRecurrence
+│       ├── Services/               # AutomationEngineService ($isAutomating loop guard + immutable event snapshot)
+│       ├── Observers/              # TaskObserver (task_created, status_changed)
+│       ├── Actions/                # CloneRecurringTaskAction (atomic template clone + schedule advance)
+│       ├── Console/                # ProcessRecurringTasksCommand (`php artisan tasks:process-recurring`)
+│       └── Controllers/            # AutomationController, TaskRecurrenceController
+>>>>>>> Stashed changes
 ├── Http/
 │   ├── Controllers/                # AuthController, WorkspaceController, AppController
 │   └── Middleware/                 # EnsureMaintenanceAccess, EnsureWorkspaceAccess, SecurityHeaders
@@ -79,8 +103,13 @@ resources/
     ├── errors/                     # maintenance-restricted.blade.php (HTTP 503 Restricted Maintenance View)
     ├── hierarchy/members/          # index.blade.php (Workspace User & Role Management)
     ├── shared/activity/            # index.blade.php (Workspace Activity Log Timeline)
+<<<<<<< Updated upstream
     ├── tools/                      # layout, index, cashier-inputs, transaction-import, balance-audits, accounting-exports, branch-directory, branch-metrics
     └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal, proofing-lightbox, hierarchy-modals, dependency-warning-modal)
+=======
+    ├── tools/                      # layout, index, cashier-inputs, transaction-import, balance-audits, accounting-exports, branch-directory, branch-metrics, bank-reconciliation
+    └── app/                        # workspace.blade.php + partials (views/{list,board,calendar,gantt}, views.blade.php, task-modal [incl. Repeat picker], proofing-lightbox, hierarchy-modals [incl. When->Then builder], dependency-warning-modal)
+>>>>>>> Stashed changes
 ```
 
 ---
@@ -202,11 +231,21 @@ resources/
 | `GET` | `/tasks/{task}/activity` | جلب الخط الزمني لنشاطات مهمة محددة داخل نافذة تفاصيل المهمة |
 | `GET` | `/tools` | مركز الأدوات الموحّد (Tools Hub) + زر تهيئة البيانات الافتراضية (`POST /tools/seed-defaults`) |
 | `GET/POST/PATCH/DELETE` | `/tools/cashier-inputs` | إدخال يومي جماعي وتعديل وحذف مبيعات الكاشيرات (`cash`, `network`, `return`, `bond`) |
-| `GET/POST/DELETE` | `/tools/transaction-import` | استيراد ملفات حركات شبكة POS (`.xlsx/.xls/.csv`) ومطابقتها تلقائياً مع الأجهزة |
+| `GET/POST/DELETE` | `/tools/transaction-import` (+ `/preview`, `/export-commissions`, `/map-device`) | تحليل واستيراد كشف حساب مصرف الراجحي الخام (`.xls/.xlsx`) بأول 8 أرقام للجهاز ومنع التكرار + ربط سريع لمركز التكلفة + تصدير قيد عمولات البنك لأونكس (22 عموداً متوازناً) مع دعم CSV القديم |
 | `GET/POST/PATCH/DELETE` | `/tools/balance-audits` | استيراد أرصدة الصناديق من Excel وإدارة سجلات جرد الكاشيرات |
 | `GET/POST` | `/tools/accounting-exports` | توليد ومعاينة قيود الشبكة والكاش ERP (22 عموداً) وتصدير Excel للقيود وجرد الصناديق (`?export=...`) |
 | `GET/POST/PATCH/DELETE` | `/tools/branch-directory` | إدارة الفروع وأجهزة نقاط البيع (`devices`) وربط أرقام الكاشيرات (`cashier-users`) |
 | `GET/POST/DELETE` | `/tools/branch-metrics` | إدخال يومي لمؤشرات أداء الفروع وإدارة المقاييس وتصدير تقارير Excel مفلترة بالتاريخ |
+<<<<<<< Updated upstream
+=======
+| `GET/POST` | `/tools/bank-reconciliation` (+ `/analyze`, `/export-statement`, `/export-onyx`) | مذكرة التسوية البنكية الذكية (4-Pass CPA Engine) بين كشف أونكس ERP وكشف مصرف الراجحي (الشهري واليومي) + الربط اليدوي التفاعلي + تصدير مذكرة التسوية (7 أوراق Excel) وتصدير قيود التسوية لأونكس (22 عموداً) |
+| `GET/POST` | `/dashboards` | عرض وإدارة لوحات التقارير المخصصة (`Custom Dashboards`) معزولة لكل مساحة عمل |
+| `GET/PATCH/DELETE` | `/dashboards/{dashboard}` | جلب بيانات الودجات المجمّعة وإعادة تسمية أو حذف لوحة تقارير |
+| `POST/PATCH/DELETE` | `/dashboards/{dashboard}/widgets` & `/dashboard-widgets/{widget}` | إضافة وتعديل وترتيب (`.../reorder`) وحذف ودجات `Chart.js` وKPI (`status`, `overdue`, `workload`, `time`, `budget`) |
+| `GET/POST` | `/lists/{list}/automations` | جلب وإنشاء قواعد الأتمتة (`When -> If -> Then`) على مستوى القائمة أو مساحة العمل |
+| `PATCH/DELETE` | `/automations/{automation}` | تفعيل/إيقاف (`is_active`) أو تعديل أو حذف قاعدة أتمتة |
+| `PUT/DELETE` | `/tasks/{task}/recurrence` | إعداد أو إزالة جدول تكرار المهمة (`Daily` / `Weekly` / `Monthly` + أيام الأسبوع + تاريخ التشغيل القادم) |
+>>>>>>> Stashed changes
 
 ---
 
@@ -218,7 +257,19 @@ resources/
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
 
+<<<<<<< Updated upstream
 - [x] **Restricted Maintenance Access Gate (Email Allowlist):** إضافة بوابة صيانة مركزية `MaintenanceAccessGate` في الطبقة المشتركة `app/Shared/Support/` وإعداد `config('app.maintenance_access')` (`APP_RESTRICTED_MAINTENANCE=true` افتراضياً و`APP_MAINTENANCE_ALLOWED_EMAILS=admin@clickup.local,sedek068@gmail.com,sara@gmail.com`) + Middleware `EnsureMaintenanceAccess` (مُسجل كـ `maintenance.access` قبل `EnsureWorkspaceAccess` على جميع المسارات المحمية مع إبقاء `POST /logout` متاحاً لتبديل الحساب) + حماية `AuthController::login()` و`AuthController::register()` مع توحيد حالة أحرف البريد الإلكتروني + واجهة `resources/views/errors/maintenance-restricted.blade.php` (`HTTP 503` — **"الموقع تحت الصيانة"**) واستجابة JSON `503` لطلبات AJAX + تسجيل تحذير منظم (`Log::warning`) + التحقق بـ TDD في `MaintenanceAccessGateTest` (52/52 اختبار مُنفّذ ناجح — 708 assertion + بناء Vite بـ `app.js` حجم `58.46 kB`).
+=======
+- [x] **CPA Bank Reconciliation Tool (`/tools/bank-reconciliation` — `Tools` Domain, Global Shared):** بناء أداة التسوية البنكية الكاملة بين دفتر أستاذ أونكس ERP (`سيستم`) وكشف حساب مصرف الراجحي (الشهري Format B واليومي Format A) بدون عزل `workspace_id` + بناء `BankReconciliationParser` (كشف ترويسة أونكس الديناميكي واستخراج `الرصيد الإفتتاحي` و`إجمالي الرصيد عليكم` وتجاهل `إجمالي العمليات` + إعادة استخدام `AlRajhiBankStatementParser` لاستخراج جميع الإيداعات والمسحوبات والرصيد الافتتاحي ورصيد الإغلاق وأول 8 أرقام للجهاز ومراكز التكلفة و`106` للرسوم الأربعة) + بناء محرك المطابقة الحتمي `BankReconciliationAction` بأربع مراحل مفصولة بين التدفقات الداخلة والخارجة (Pass 1 مطابقة تامة FIFO في نفس اليوم، Pass 2 فارق تسوية `±3 أيام` بأولوية أقرب يوم، Pass 3 مطابقة مجمّعة Many-to-One `Batch ±1 يوم` ببحث subset-sum محدود وسريع للاستضافة المشتركة، Pass 4 تصنيف الفروقات المحاسبية الخمسة + إثبات التوازن الرسمي من الجانبين Side A vs Side B وفحص فرق الرصيد الافتتاحي) + بناء `ExportBankReconciliationAction` (ملف Excel RTL من 7 أوراق بمعادلات حية شاملة المذكرة الرسمية والـ 5 تصنيفات وسجل الحركات المطابقة) وإعادة استخدام `ExportBankCommissionAction` بـ DRY لتصدير قيود تسوية العمولات والرسوم بصيغة أونكس (22 عموداً متوازناً) + بناء `BankReconciliationController` وواجهة `resources/views/tools/bank-reconciliation.blade.php` المتجاوبة مع الربط اليدوي التفاعلي وفك الربط وإعادة الحساب اللحظي في Alpine.js وتحويل البنود لمهام + التحقق بـ TDD في `BankReconciliationToolTest` (69/69 اختبار مُنفّذ ناجح — 1051 assertion + بناء Vite بـ `app.js` حجم `76.39 kB`).
+
+- [x] **Al Rajhi Dual-Format Bank Statement Parser & Onyx ERP Commission/Fees Export (`Tools` Domain — Global Shared):** بناء `AlRajhiBankStatementParser` بكشف تلقائي لتنسيقي مصرف الراجحي (**Format A اليومي `.xls`**: `ملاحظات` + `التفاصيل`، و**Format B الشهري `.xlsx`**: عمودان متجاوران `تفاصيل العملية` للنوع والملاحظات مع تواريخ `d/m/Y` و`Y-m-d` والتواريخ الرقمية في Excel) + استخراج **أول 8 أرقام فقط** للجهاز عبر `/Term\s+(\d{8})/i` والبديل `/\b(\d{8})\d{8}\b/` لتسويات MasterCard + تصنيف 3 أنواع إيداعات (`نقاط بيع - دائنة التاجر`, `عمليات التجار`, `Merchant Payment MasterCard`) وحفظها في `tool_transactions` مع منع التكرار المجمّع بدون N+1 + تصنيف عمولات POS (`نقاط بيع - مدين التاجر`) بمركز تكلفة الجهاز من `tool_devices → tool_branches` + تصنيف أنواع الرسوم الأربعة المعتمدة (`رسوم حوالة سريع`, `رسوم حوالة فورية صادرة`, `رسوم نقاط البيع الشهري`, `رسوم رواتب الشركات مداد`) بمركز تكلفة `106` مباشرةً وتجميعها بـ `bank_fees_by_type` + بناء `ExportBankCommissionAction` (22 عموداً متوازناً بـ DRY عبر `SpreadsheetService::ONYX_JOURNAL_HEADERS` و`streamXlsx()` مع حارس توازن `SUM(مدين محلي) === SUM(دائن محلي)` لكل تاريخ) + تحديث `TransactionImportController` و`resources/views/tools/transaction-import.blade.php` لعرض التنسيق المكتشف ونطاق التاريخ والتفاصيل المجمّعة ومودال الربط السريع + التحقق بـ TDD في `AlRajhiBankStatementImportTest` (64/64 اختبار مُنفّذ ناجح — 959 assertion + بناء Vite بـ `app.js` حجم `76.39 kB`).
+
+- [x] **Reporting & Automation — Step 3 (Custom Dashboards `Chart.js 4.x`, `When -> Then` Rule Builder & Task Recurrence UI):** تثبيت `chart.js` وتقسيمها كسولاً في `vite.config.js` (`vendor-charts` + `dashboardCharts.js` للحفاظ على `app.js` بحجم `76.39 kB` < `200 kB`) + بناء `DashboardAggregationService` (تجميع SQL مجمّع بدون N+1 وعزل صارم للـ 5 أنواع Widgets مع نطاق Workspace/Space/List وDate Range والحقول الرقمية/المالية) + `DashboardController` و`DashboardWidgetController` (`/dashboards*` + إعادة الترتيب بالسحب والأزرار وحماية دور `guest` بـ `403`) + واجهة `reporting/dashboards/index.blade.php` و`dashboardsComponent.js` ورابط `Dashboards` في الـ Sidebar + بناء `AutomationController` (`/lists/{list}/automations`, `/automations/{automation}`) وواجهة **When ➔ If ➔ Then** مع مفتاح Active/Pause داخل إعدادات القائمة + بناء `TaskRecurrenceController` (`/tasks/{task}/recurrence` مع منع التكرار على المهام الفرعية بـ `422`) وتحميل `recurrence` في `TaskController::show` ومحدد **Repeat / Recurring** (Daily/Weekly بأزرار الأيام/Monthly) داخل `task-modal.blade.php` + عرض اسم `"System Automation"` وأحداث الأتمتة والتكرار في سجل النشاطات (`ActivityLogController`, `activityFormatter.js`) + التحقق بـ TDD في `ReportingDashboardsAndAutomationUiTest` (57/57 اختبار مُنفّذ ناجح — 791 assertion + بناء Vite إنتاجي نظيف بدون Regression).
+
+- [x] **Reporting & Automation — Step 2 (Automation Engine, Observer & Recurring Tasks Cron):** بناء `AutomationEngineService` (حماية الحلقة اللانهائية `$isAutomating` + لقطة حدث ثابتة `$eventSnapshot` + شروط `from_status_id`/`to_status_id`/`priority`/`assignee_id` + إجراءات `assign_user`/`change_status`/`change_priority`/`add_comment` مع عزل صارم لكل مساحة عمل وتسجيل `Log::info/error` و`ActivityRecorder` بـ `systemActor: true` → `user_id = null` `"System Automation"`) + ربط `TaskObserver` في `AppServiceProvider` وحدث `assignee_added` في `CreateTaskAction` و`TaskController::update` وحماية `MoveTaskStatusAction` + بناء `CloneRecurringTaskAction` (`lockForUpdate()` داخل Transaction لاستنساخ المهمة والفرعيات والحقول المخصصة والمسندين وتقديم `next_run_at` دون تكرار) + تسجيل أمر `php artisan tasks:process-recurring` (`ProcessRecurringTasksCommand`) في `bootstrap/app.php` وجدولته كل دقيقة في `routes/console.php` (`withoutOverlapping`) + التحقق بـ TDD في `AutomationEngineAndRecurringTasksTest` (53/53 اختبار مُنفّذ ناجح — 720 assertion).
+
+- [x] **Reporting & Automation — Step 1 (Migrations & Models):** إنشاء ترحيلات `2026_01_01_000012_create_reporting_tables.php` (`dashboards`, `dashboard_widgets`) و`2026_01_01_000013_create_automation_tables.php` (`automations`, `task_recurrences`) بفهارس تغطية جاهزة للاستضافة المشتركة + بناء النماذج الأربعة (`Dashboard`, `DashboardWidget`, `Automation`, `TaskRecurrence`) بعزل صارم لكل مساحة عمل عبر `BelongsToWorkspace` وتسجيل `LogsActivity` (`defer()`) وحساب `calculateNextRunAt()` للتكرار اليومي والأسبوعي والشهري (بمعالجة الأشهر القصيرة دون تجاوز) + ربط العلاقات العكسية (`Task::recurrence()`, `TaskList::automations()`) + التحقق بـ TDD في `ReportingAndAutomationSchemaTest` (49/49 اختبار مُنفّذ ناجح — 679 assertion).
+>>>>>>> Stashed changes
 
 - [x] **Task Dependencies Guard, Circular Loop Prevention & Warning Modal (`Tasks` Domain):** بناء خدمة `TaskDependencyGuard` واستثناء `BlockedTaskTransitionException` لمنع الربط الدائري العابر (`A → B → C → A` وكلا النوعين `waiting_on`/`blocking` بـ `422`) وحماية انتقال حالة المهام المحجوبة إلى `in_progress` أو `closed` في `MoveTaskStatusAction` و`TaskController::update` بإرجاع `409 Conflict` مهيكل (`blocking_tasks: [{ id, title, status_name }]`) ما لم يُمرَّر `force_override: true` + تحديث تلقائي للمهام التابعة عند تغيير حالة المهمة المانعة + إضافة `is_blocked` و`blocking_tasks_count` و`blocking_tasks` في `/projection` و`/sync` بـ `0` استعلام SQL إضافي + إضافة شارات `Waiting on X task(s)` في `List` و`Kanban` و`Task Modal` وبناء نافذة التحذير التفاعلية `dependency-warning-modal.blade.php` مع الاعتراض الفوري في `listWorkspaceComponent.js` والتراجع السلس عند الإلغاء والتجاوز المؤكد بـ `force_override: true` + التحقق بـ TDD في `TaskDependencyGuardTest` (47/47 اختبار مُنفّذ ناجح — 654 assertion + بناء Vite بـ `app.js` حجم `58.46 kB`).
 
