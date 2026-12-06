@@ -209,4 +209,26 @@ class ReconciliationProductivityFeaturesTest extends TestCase
         $this->assertEquals('يدوي (Manual)', $rows[2][$typeCol]);
         $this->assertEquals('سداد مجمع لفواتير أكتوبر حسب إيميل المورد', $rows[2][$noteCol]);
     }
+
+    public function test_compiled_vite_bundle_registers_reconciliation_workspace_and_build_dir_is_git_trackable(): void
+    {
+        $manifestPath = public_path('build/manifest.json');
+        $this->assertFileExists($manifestPath);
+
+        $manifest = json_decode((string) file_get_contents($manifestPath), true);
+        $appEntry = $manifest['resources/js/app.js']['file'] ?? null;
+        $this->assertNotNull($appEntry, 'Vite manifest missing resources/js/app.js entry.');
+
+        $bundlePath = public_path('build/'.$appEntry);
+        $this->assertFileExists($bundlePath);
+
+        $bundleJs = (string) file_get_contents($bundlePath);
+        $this->assertStringContainsString('reconciliationWorkspace', $bundleJs);
+        $this->assertMatchesRegularExpression('/window\.reconciliationWorkspace\s*=/', $bundleJs);
+        $this->assertMatchesRegularExpression('/\.data\(\s*["\']reconciliationWorkspace["\']/', $bundleJs);
+
+        // Ensure Shared Hosting Git deployments include pre-built public/build assets
+        $gitignore = (string) file_get_contents(base_path('.gitignore'));
+        $this->assertDoesNotMatchRegularExpression('/^\/?public\/build\/?$/m', $gitignore);
+    }
 }

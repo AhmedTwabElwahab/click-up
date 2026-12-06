@@ -6,6 +6,7 @@ import toolsShellComponent from './components/toolsShellComponent';
 import reconciliationWorkspace from './tools/reconciliation-workspace';
 
 window.Alpine = Alpine;
+window.reconciliationWorkspace = reconciliationWorkspace;
 
 Alpine.data('listWorkspaceComponent', listWorkspaceComponent);
 Alpine.data('workspaceMembers', workspaceMembersComponent);

@@ -1,0 +1,85 @@
+{
+  "_vendor-alpine-BsYt07yO.js": {
+    "file": "assets/vendor-alpine-BsYt07yO.js",
+    "name": "vendor-alpine"
+  },
+  "_vendor-fullcalendar-BdiyCBNo.js": {
+    "file": "assets/vendor-fullcalendar-BdiyCBNo.js",
+    "name": "vendor-fullcalendar"
+  },
+  "_vendor-gantt-!~{006}~.js": {
+    "file": "assets/vendor-gantt-7TFpyaFM.css",
+    "src": "_vendor-gantt-!~{006}~.js"
+  },
+  "_vendor-gantt-D2gZRojF.js": {
+    "file": "assets/vendor-gantt-D2gZRojF.js",
+    "name": "vendor-gantt",
+    "css": [
+      "assets/vendor-gantt-7TFpyaFM.css"
+    ]
+  },
+  "_vendor-pdfjs-Disf9oBi.js": {
+    "file": "assets/vendor-pdfjs-Disf9oBi.js",
+    "name": "vendor-pdfjs",
+    "assets": [
+      "assets/pdf.worker.min-yatZIOMy.mjs"
+    ]
+  },
+  "node_modules/pdfjs-dist/build/pdf.worker.min.mjs": {
+    "file": "assets/pdf.worker.min-yatZIOMy.mjs",
+    "src": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"
+  },
+  "node_modules/sortablejs/modular/sortable.esm.js": {
+    "file": "assets/vendor-sortable-CVxTASAE.js",
+    "name": "vendor-sortable",
+    "src": "node_modules/sortablejs/modular/sortable.esm.js",
+    "isDynamicEntry": true
+  },
+  "resources/css/app.css": {
+    "file": "assets/app-DbITGVvv.css",
+    "src": "resources/css/app.css",
+    "isEntry": true
+  },
+  "resources/js/app.js": {
+    "file": "assets/app-BFWTryi7.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true,
+    "imports": [
+      "_vendor-alpine-BsYt07yO.js"
+    ],
+    "dynamicImports": [
+      "node_modules/sortablejs/modular/sortable.esm.js",
+      "resources/js/views/calendarView.js",
+      "resources/js/views/ganttView.js",
+      "resources/js/views/proofingViewer.js"
+    ]
+  },
+  "resources/js/views/calendarView.js": {
+    "file": "assets/calendarView-C75gGGLi.js",
+    "name": "calendarView",
+    "src": "resources/js/views/calendarView.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_vendor-fullcalendar-BdiyCBNo.js"
+    ]
+  },
+  "resources/js/views/ganttView.js": {
+    "file": "assets/ganttView-Cw3FTkX0.js",
+    "name": "ganttView",
+    "src": "resources/js/views/ganttView.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_vendor-gantt-D2gZRojF.js"
+    ]
+  },
+  "resources/js/views/proofingViewer.js": {
+    "file": "assets/proofingViewer-BBJkmXtp.js",
+    "name": "proofingViewer",
+    "src": "resources/js/views/proofingViewer.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_vendor-pdfjs-Disf9oBi.js"
+    ]
+  }
+}
