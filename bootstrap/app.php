@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureMaintenanceAccess;
 use App\Http\Middleware\EnsureWorkspaceAccess;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -19,11 +20,16 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'workspace' => EnsureWorkspaceAccess::class,
+            'maintenance.access' => EnsureMaintenanceAccess::class,
         ]);
 
         $middleware->prependToPriorityList(
             SubstituteBindings::class,
             EnsureWorkspaceAccess::class,
+        );
+        $middleware->prependToPriorityList(
+            EnsureWorkspaceAccess::class,
+            EnsureMaintenanceAccess::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions) {

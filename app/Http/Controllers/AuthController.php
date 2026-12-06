@@ -6,6 +6,7 @@ use App\Domains\Hierarchy\Actions\CreateTaskListAction;
 use App\Domains\Hierarchy\Models\Space;
 use App\Domains\Hierarchy\Models\Workspace;
 use App\Models\User;
+use App\Shared\Support\MaintenanceAccessGate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\Response;
 
 class AuthController extends Controller
 {
@@ -21,12 +23,18 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
-    public function login(Request $request): RedirectResponse
+    public function login(Request $request, MaintenanceAccessGate $maintenanceGate): RedirectResponse|Response
     {
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
+
+        $credentials['email'] = strtolower(trim($credentials['email']));
+
+        if (! $maintenanceGate->isAllowedEmail($credentials['email'])) {
+            return $maintenanceGate->blockedResponse($request, $credentials['email'], 'login');
+        }
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             Log::info('Failed login attempt.', ['email' => $credentials['email']]);
@@ -49,14 +57,23 @@ class AuthController extends Controller
         return view('auth.register');
     }
 
-    public function register(Request $request, CreateTaskListAction $createTaskList): RedirectResponse
-    {
+    public function register(
+        Request $request,
+        CreateTaskListAction $createTaskList,
+        MaintenanceAccessGate $maintenanceGate,
+    ): RedirectResponse|Response {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:190', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'workspace_name' => ['nullable', 'string', 'max:120'],
         ]);
+
+        $data['email'] = strtolower(trim($data['email']));
+
+        if (! $maintenanceGate->isAllowedEmail($data['email'])) {
+            return $maintenanceGate->blockedResponse($request, $data['email'], 'register');
+        }
 
         [$user, $workspace] = DB::transaction(function () use ($data, $createTaskList): array {
             $user = User::create([

@@ -35,7 +35,7 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
 // Workspace creation, switching & Global Tools Suite (authenticated, no workspace isolation on Tools)
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'maintenance.access'])->group(function () {
     Route::post('/workspaces', [WorkspaceController::class, 'store'])->name('workspaces.store');
     Route::post('/workspaces/switch', [WorkspaceController::class, 'switch'])->name('workspaces.switch');
 
@@ -89,7 +89,7 @@ Route::middleware('auth')->group(function () {
 });
 
 // Tenant-Isolated Application & API Endpoints
-Route::middleware(['auth', 'workspace'])->group(function () {
+Route::middleware(['auth', 'maintenance.access', 'workspace'])->group(function () {
     Route::get('/', [AppController::class, 'index'])->name('app.index');
 
     // Workspace User & Role Management (Admin / Owner only)

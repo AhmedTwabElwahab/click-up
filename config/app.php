@@ -123,4 +123,23 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Restricted Maintenance Access Gate
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, only the explicitly allowlisted email addresses may sign in
+    | or access authenticated application routes. All other accounts receive
+    | an HTTP 503 maintenance notice.
+    |
+    */
+
+    'maintenance_access' => [
+        'enabled' => filter_var(env('APP_RESTRICTED_MAINTENANCE', true), FILTER_VALIDATE_BOOLEAN),
+        'allowed_emails' => array_values(array_filter(array_map(
+            static fn (string $email): string => strtolower(trim($email)),
+            explode(',', (string) env('APP_MAINTENANCE_ALLOWED_EMAILS', 'admin@clickup.local,sedek068@gmail.com,sara@gmail.com'))
+        ))),
+    ],
+
 ];

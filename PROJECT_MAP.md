@@ -1,6 +1,6 @@
 # PROJECT_MAP.md — ClickUp Core Clone (Modular Monolith)
 
-> **آخر تحديث:** 2026-12-04  
+> **آخر تحديث:** 2026-12-06  
 > **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking (معزولة لكل Workspace عبر `BelongsToWorkspace`) + Unified **Tools** Domain (6 أدوات تشغيلية ومحاسبية **مشتركة عالمياً** بين جميع المستخدمين المسجلين مع تتبع `created_by`/`updated_by`).
 
 ---
@@ -57,13 +57,13 @@ app/
 │       └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController
 ├── Http/
 │   ├── Controllers/                # AuthController, WorkspaceController, AppController
-│   └── Middleware/                 # EnsureWorkspaceAccess, SecurityHeaders
+│   └── Middleware/                 # EnsureMaintenanceAccess, EnsureWorkspaceAccess, SecurityHeaders
 ├── Logging/
 │   └── BufferedFileLogger.php      # Monolog BufferHandler (Async Non-Blocking File Logging)
 └── Shared/
     ├── Controllers/                # ActivityLogController (Workspace feed + Task activity JSON)
     ├── Models/                     # ActivityLog (BelongsToWorkspace)
-    ├── Support/                    # ActivityRecorder (Post-response persistence via Laravel 11 defer())
+    ├── Support/                    # ActivityRecorder (Post-response persistence via Laravel 11 defer()), MaintenanceAccessGate
     └── Traits/                     # BelongsToWorkspace, LogsActivity
 
 resources/
@@ -76,6 +76,7 @@ resources/
     ├── components/ui/              # button, badge, status-icon, shell-sidebar (incl. collapsible Tools nav), shell-topbar
     ├── layouts/app.blade.php       # Main Design Shell (Collapsible Sidebar + Top Utility Bar + Quick Search ⌘K)
     ├── auth/                       # login.blade.php, register.blade.php
+    ├── errors/                     # maintenance-restricted.blade.php (HTTP 503 Restricted Maintenance View)
     ├── hierarchy/members/          # index.blade.php (Workspace User & Role Management)
     ├── shared/activity/            # index.blade.php (Workspace Activity Log Timeline)
     ├── tools/                      # layout, index, cashier-inputs, transaction-import, balance-audits, accounting-exports, branch-directory, branch-metrics
@@ -216,6 +217,8 @@ resources/
 ---
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
+
+- [x] **Restricted Maintenance Access Gate (Email Allowlist):** إضافة بوابة صيانة مركزية `MaintenanceAccessGate` في الطبقة المشتركة `app/Shared/Support/` وإعداد `config('app.maintenance_access')` (`APP_RESTRICTED_MAINTENANCE=true` افتراضياً و`APP_MAINTENANCE_ALLOWED_EMAILS=admin@clickup.local,sedek068@gmail.com,sara@gmail.com`) + Middleware `EnsureMaintenanceAccess` (مُسجل كـ `maintenance.access` قبل `EnsureWorkspaceAccess` على جميع المسارات المحمية مع إبقاء `POST /logout` متاحاً لتبديل الحساب) + حماية `AuthController::login()` و`AuthController::register()` مع توحيد حالة أحرف البريد الإلكتروني + واجهة `resources/views/errors/maintenance-restricted.blade.php` (`HTTP 503` — **"الموقع تحت الصيانة"**) واستجابة JSON `503` لطلبات AJAX + تسجيل تحذير منظم (`Log::warning`) + التحقق بـ TDD في `MaintenanceAccessGateTest` (52/52 اختبار مُنفّذ ناجح — 708 assertion + بناء Vite بـ `app.js` حجم `58.46 kB`).
 
 - [x] **Task Dependencies Guard, Circular Loop Prevention & Warning Modal (`Tasks` Domain):** بناء خدمة `TaskDependencyGuard` واستثناء `BlockedTaskTransitionException` لمنع الربط الدائري العابر (`A → B → C → A` وكلا النوعين `waiting_on`/`blocking` بـ `422`) وحماية انتقال حالة المهام المحجوبة إلى `in_progress` أو `closed` في `MoveTaskStatusAction` و`TaskController::update` بإرجاع `409 Conflict` مهيكل (`blocking_tasks: [{ id, title, status_name }]`) ما لم يُمرَّر `force_override: true` + تحديث تلقائي للمهام التابعة عند تغيير حالة المهمة المانعة + إضافة `is_blocked` و`blocking_tasks_count` و`blocking_tasks` في `/projection` و`/sync` بـ `0` استعلام SQL إضافي + إضافة شارات `Waiting on X task(s)` في `List` و`Kanban` و`Task Modal` وبناء نافذة التحذير التفاعلية `dependency-warning-modal.blade.php` مع الاعتراض الفوري في `listWorkspaceComponent.js` والتراجع السلس عند الإلغاء والتجاوز المؤكد بـ `force_override: true` + التحقق بـ TDD في `TaskDependencyGuardTest` (47/47 اختبار مُنفّذ ناجح — 654 assertion + بناء Vite بـ `app.js` حجم `58.46 kB`).
 
