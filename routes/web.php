@@ -91,8 +91,9 @@ Route::middleware(['auth', 'maintenance.access'])->group(function () {
         Route::post('/branch-metrics/import', [BranchMetricController::class, 'import'])->middleware('throttle:workspace-mutations')->name('branch-metrics.import');
         Route::get('/branch-metrics/export', [BranchMetricController::class, 'export'])->name('branch-metrics.export');
 
-        // 7. Bank Reconciliation (CPA 4-Pass Onyx ERP × Al Rajhi Bank)
+        // 7. Bank Reconciliation (Universal Multi-Bank & Multi-ERP 4-Pass CPA Engine)
         Route::get('/bank-reconciliation', [BankReconciliationController::class, 'index'])->name('bank-reconciliation.index');
+        Route::post('/bank-reconciliation/inspect', [BankReconciliationController::class, 'inspect'])->middleware('throttle:uploads')->name('bank-reconciliation.inspect');
         Route::post('/bank-reconciliation/analyze', [BankReconciliationController::class, 'analyze'])->middleware('throttle:uploads')->name('bank-reconciliation.analyze');
         Route::post('/bank-reconciliation/export-statement', [BankReconciliationController::class, 'exportStatement'])->middleware('throttle:uploads')->name('bank-reconciliation.export-statement');
         Route::post('/bank-reconciliation/export-onyx', [BankReconciliationController::class, 'exportOnyxAdjustments'])->middleware('throttle:uploads')->name('bank-reconciliation.export-onyx');

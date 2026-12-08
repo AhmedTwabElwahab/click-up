@@ -181,14 +181,22 @@ export default function reconciliationWorkspace(config = {}) {
         bankDragging: false,
         vendorDragging: false,
 
-        // Vendor-specific inspection, adaptive mapping, and Onyx export accounts
+        // Inspection, adaptive column mapping, balance overrides, and Onyx export accounts
         vendorName: '',
         inspectingSystem: false,
+        inspectingBank: false,
         inspectingVendor: false,
         systemInspect: null,
+        bankInspect: null,
         vendorInspect: null,
-        systemMapping: { header_row_index: 0, amount_mode: 'split', date: '', reference: '', description: '', debit: '', credit: '', amount: '', balance: '' },
-        vendorMapping: { header_row_index: 0, amount_mode: 'split', date: '', reference: '', description: '', debit: '', credit: '', amount: '', balance: '' },
+        showColumnMapper: false,
+        systemMapping: { header_row_index: 0, amount_mode: 'split', date: '', reference: '', description: '', notes: '', debit: '', credit: '', amount: '', balance: '' },
+        bankMapping: { header_row_index: 0, amount_mode: 'split', date: '', reference: '', description: '', notes: '', debit: '', credit: '', amount: '', balance: '' },
+        vendorMapping: { header_row_index: 0, amount_mode: 'split', date: '', reference: '', description: '', notes: '', debit: '', credit: '', amount: '', balance: '' },
+        bankOpeningOverride: '',
+        bankEndingOverride: '',
+        systemOpeningOverride: '',
+        systemEndingOverride: '',
         vendorPolarity: 'auto',
         showOnyxSettings: false,
         onyxConfig: {
@@ -240,23 +248,28 @@ export default function reconciliationWorkspace(config = {}) {
         async handleFileSelect(side, file) {
             if (!file) return;
             this.setFile(side, file);
-            if (!this.isVendor) return;
 
             if (side === 'system') this.inspectingSystem = true;
+            else if (side === 'bank') this.inspectingBank = true;
             else this.inspectingVendor = true;
 
             const fd = new FormData();
             fd.append('file', file);
             fd.append('side', side);
 
+            const inspectUrl = this.isVendor
+                ? '/tools/vendor-reconciliation/inspect'
+                : '/tools/bank-reconciliation/inspect';
+
             try {
-                const res = await this.api('/tools/vendor-reconciliation/inspect', { method: 'POST', body: fd });
+                const res = await this.api(inspectUrl, { method: 'POST', body: fd });
                 const normalized = {
                     header_row_index: res.header_row_index ?? 0,
                     amount_mode: res.amount_mode || 'split',
                     date: res.mapping?.date ?? '',
                     reference: res.mapping?.reference ?? '',
                     description: res.mapping?.description ?? '',
+                    notes: res.mapping?.notes ?? '',
                     debit: res.mapping?.debit ?? '',
                     credit: res.mapping?.credit ?? '',
                     amount: res.mapping?.amount ?? '',
@@ -266,6 +279,17 @@ export default function reconciliationWorkspace(config = {}) {
                 if (side === 'system') {
                     this.systemInspect = res;
                     this.systemMapping = normalized;
+                    if (!this.isVendor) {
+                        this.systemOpeningOverride = res.opening_balance !== undefined ? String(res.opening_balance) : '';
+                        this.systemEndingOverride = res.ending_balance !== undefined ? String(res.ending_balance) : '';
+                        if (!res.is_detected) this.showColumnMapper = true;
+                    }
+                } else if (side === 'bank') {
+                    this.bankInspect = res;
+                    this.bankMapping = normalized;
+                    this.bankOpeningOverride = res.opening_balance !== undefined ? String(res.opening_balance) : '';
+                    this.bankEndingOverride = res.ending_balance !== undefined ? String(res.ending_balance) : '';
+                    if (!res.is_detected) this.showColumnMapper = true;
                 } else {
                     this.vendorInspect = res;
                     this.vendorMapping = normalized;
@@ -273,13 +297,23 @@ export default function reconciliationWorkspace(config = {}) {
                 }
             } finally {
                 if (side === 'system') this.inspectingSystem = false;
+                else if (side === 'bank') this.inspectingBank = false;
                 else this.inspectingVendor = false;
             }
+        },
+
+        columnLetter(inspectObj, idx) {
+            if (idx === '' || idx === null || idx === undefined || !inspectObj?.columns) return '—';
+            const found = inspectObj.columns.find(c => String(c.index) === String(idx));
+            return found ? found.letter : '—';
         },
 
         clearFile(kind) {
             if (kind === 'bank') {
                 this.bankFile = null;
+                this.bankInspect = null;
+                this.bankOpeningOverride = '';
+                this.bankEndingOverride = '';
                 if (this.$refs.bankInput) this.$refs.bankInput.value = '';
             } else if (kind === 'vendor') {
                 this.vendorFile = null;
@@ -288,6 +322,8 @@ export default function reconciliationWorkspace(config = {}) {
             } else {
                 this.systemFile = null;
                 this.systemInspect = null;
+                this.systemOpeningOverride = '';
+                this.systemEndingOverride = '';
                 if (this.$refs.systemInput) this.$refs.systemInput.value = '';
             }
         },
@@ -318,6 +354,12 @@ export default function reconciliationWorkspace(config = {}) {
                 fd.append('vendor_polarity', this.vendorPolarity);
             } else {
                 fd.append('bank_file', this.bankFile);
+                if (this.bankInspect) fd.append('bank_mapping', JSON.stringify(this.bankMapping));
+                if (this.systemInspect) fd.append('system_mapping', JSON.stringify(this.systemMapping));
+                if (this.bankOpeningOverride !== '') fd.append('bank_opening_balance', this.bankOpeningOverride);
+                if (this.bankEndingOverride !== '') fd.append('bank_ending_balance', this.bankEndingOverride);
+                if (this.systemOpeningOverride !== '') fd.append('system_opening_balance', this.systemOpeningOverride);
+                if (this.systemEndingOverride !== '') fd.append('system_ending_balance', this.systemEndingOverride);
             }
 
             this.analyzing = true;

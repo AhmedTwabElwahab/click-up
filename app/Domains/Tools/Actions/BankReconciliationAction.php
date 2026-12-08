@@ -111,6 +111,9 @@ class BankReconciliationAction
         $meta = [
             'bank_format' => $bankData['statement_format'] ?? null,
             'bank_format_label' => $bankData['statement_format_label'] ?? null,
+            'system_format_label' => $systemData['statement_format_label'] ?? null,
+            'bank_date_swaps_fixed' => (int) ($bankData['date_swaps_fixed'] ?? 0),
+            'system_date_swaps_fixed' => (int) ($systemData['date_swaps_fixed'] ?? 0),
             'system_date_from' => $systemData['date_from'] ?? null,
             'system_date_to' => $systemData['date_to'] ?? null,
             'bank_date_from' => $bankData['date_from'] ?? null,
@@ -123,6 +126,8 @@ class BankReconciliationAction
 
         Log::info('Executed 4-Pass CPA bank reconciliation.', [
             'bank_format' => $meta['bank_format'],
+            'bank_date_swaps_fixed' => $meta['bank_date_swaps_fixed'],
+            'system_date_swaps_fixed' => $meta['system_date_swaps_fixed'],
             'system_rows' => $stats['system_rows_count'],
             'bank_rows' => $stats['bank_rows_count'],
             'pass1_exact' => $pass1Count,
@@ -242,42 +247,118 @@ class BankReconciliationAction
         $pass3Count = 0;
         $groupSeq = 1;
 
-        // ── PASS 1: Exact 1-to-1 Match (identical amount & exact same date, chronological FIFO) ──
+        // ── PASS 1: Exact 1-to-1 Match (identical amount & exact same date) ──
+        // Prioritize matching 8-digit POS terminal ID or reference number before falling back to FIFO.
         $exactBankIndex = [];
         for ($j = 0; $j < $bankCount; $j++) {
             $key = $bankDays[$j].'|'.$bankCents[$j];
             $exactBankIndex[$key][] = $j;
         }
-        $exactCursor = [];
 
+        // Pass 1a: Exact (date, cents) + matching 8-digit POS terminal ID
         for ($i = 0; $i < $sysCount; $i++) {
+            $sysTerm = trim((string) ($sysRows[$i]['device_number'] ?? ''));
+            if ($sysTerm === '') {
+                continue;
+            }
             $key = $sysDays[$i].'|'.$sysCents[$i];
             if (! isset($exactBankIndex[$key])) {
                 continue;
             }
-            $cursor = $exactCursor[$key] ?? 0;
-            if ($cursor >= count($exactBankIndex[$key])) {
-                continue;
+
+            foreach ($exactBankIndex[$key] as $j) {
+                if ($bankMatched[$j]) {
+                    continue;
+                }
+                if (trim((string) ($bankRows[$j]['device_number'] ?? '')) === $sysTerm) {
+                    $sysMatched[$i] = true;
+                    $bankMatched[$j] = true;
+                    $pass1Count++;
+
+                    $matched[] = $this->buildMatchGroup(
+                        id: "{$direction}_p1_".$groupSeq++,
+                        matchType: self::MATCH_EXACT,
+                        matchLabel: "مطابقة تامة بالجهاز ({$sysTerm})",
+                        direction: $direction,
+                        systemRows: [$sysRows[$i]],
+                        bankRows: [$bankRows[$j]],
+                        dateDiff: 0,
+                    );
+                    break;
+                }
             }
-            $j = $exactBankIndex[$key][$cursor];
-            $exactCursor[$key] = $cursor + 1;
-
-            $sysMatched[$i] = true;
-            $bankMatched[$j] = true;
-            $pass1Count++;
-
-            $matched[] = $this->buildMatchGroup(
-                id: "{$direction}_p1_".$groupSeq++,
-                matchType: self::MATCH_EXACT,
-                matchLabel: 'مطابقة تامة (نفس اليوم)',
-                direction: $direction,
-                systemRows: [$sysRows[$i]],
-                bankRows: [$bankRows[$j]],
-                dateDiff: 0,
-            );
         }
 
-        // ── PASS 2: Settlement Lag / Date-Tolerance Match (±1, then ±2, then ±3 days) ──
+        // Pass 1b: Exact (date, cents) + matching normalized reference number
+        for ($i = 0; $i < $sysCount; $i++) {
+            if ($sysMatched[$i]) {
+                continue;
+            }
+            $sysRef = $this->normalizeRefKey((string) ($sysRows[$i]['reference'] ?? ''));
+            if ($sysRef === '') {
+                continue;
+            }
+            $key = $sysDays[$i].'|'.$sysCents[$i];
+            if (! isset($exactBankIndex[$key])) {
+                continue;
+            }
+
+            foreach ($exactBankIndex[$key] as $j) {
+                if ($bankMatched[$j]) {
+                    continue;
+                }
+                $bnkRef = $this->normalizeRefKey((string) ($bankRows[$j]['reference'] ?? ''));
+                if ($bnkRef !== '' && $bnkRef === $sysRef) {
+                    $sysMatched[$i] = true;
+                    $bankMatched[$j] = true;
+                    $pass1Count++;
+
+                    $matched[] = $this->buildMatchGroup(
+                        id: "{$direction}_p1_".$groupSeq++,
+                        matchType: self::MATCH_EXACT,
+                        matchLabel: "مطابقة تامة بالمرجع ({$sysRef})",
+                        direction: $direction,
+                        systemRows: [$sysRows[$i]],
+                        bankRows: [$bankRows[$j]],
+                        dateDiff: 0,
+                    );
+                    break;
+                }
+            }
+        }
+
+        // Pass 1c: Remaining exact (date, cents) chronological FIFO
+        for ($i = 0; $i < $sysCount; $i++) {
+            if ($sysMatched[$i]) {
+                continue;
+            }
+            $key = $sysDays[$i].'|'.$sysCents[$i];
+            if (! isset($exactBankIndex[$key])) {
+                continue;
+            }
+
+            foreach ($exactBankIndex[$key] as $j) {
+                if ($bankMatched[$j]) {
+                    continue;
+                }
+                $sysMatched[$i] = true;
+                $bankMatched[$j] = true;
+                $pass1Count++;
+
+                $matched[] = $this->buildMatchGroup(
+                    id: "{$direction}_p1_".$groupSeq++,
+                    matchType: self::MATCH_EXACT,
+                    matchLabel: 'مطابقة تامة (نفس اليوم)',
+                    direction: $direction,
+                    systemRows: [$sysRows[$i]],
+                    bankRows: [$bankRows[$j]],
+                    dateDiff: 0,
+                );
+                break;
+            }
+        }
+
+        // ── PASS 2: Settlement Lag / Date-Tolerance Match (±1, ±2, ±3, then ±4 days) ──
         $bankByCents = [];
         for ($j = 0; $j < $bankCount; $j++) {
             if (! $bankMatched[$j]) {
@@ -285,7 +366,7 @@ class BankReconciliationAction
             }
         }
 
-        for ($tol = 1; $tol <= 3; $tol++) {
+        for ($tol = 1; $tol <= 4; $tol++) {
             for ($i = 0; $i < $sysCount; $i++) {
                 if ($sysMatched[$i]) {
                     continue;
@@ -544,6 +625,16 @@ class BankReconciliationAction
         }
 
         return round($cents / 100, 2);
+    }
+
+    private function normalizeRefKey(string $raw): string
+    {
+        $clean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', trim($raw)) ?? '');
+        if ($clean === '') {
+            return '';
+        }
+
+        return ctype_digit($clean) ? (ltrim($clean, '0') ?: '0') : $clean;
     }
 
     private function toCents(float $amount): int

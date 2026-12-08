@@ -11,11 +11,11 @@
             <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">مذكرة التسوية البنكية · Bank Reconciliation</h1>
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-[#4F46E5] border border-indigo-200">
-                    4-Pass CPA Engine
+                    Universal Multi-Bank · 4-Pass CPA Engine
                 </span>
             </div>
             <p class="text-13 text-slate-500 mt-1">
-                مطابقة محاسبية آلية بين دفتر أستاذ أونكس (Onyx ERP) وكشف حساب مصرف الراجحي (الشهري <span class="font-mono">.xlsx</span> أو اليومي <span class="font-mono">.xls</span>) مع اقتراح التركيبات الذكي، الفلاتر السريعة، وتوثيق الربط اليدوي.
+                محرك تسوية بنكية موحّد يدعم <strong>أي بنك سعودي أو دولي</strong> (الراجحي، الرياض، الأهلي SNB، الإنماء، البلاد، ساب…) مقابل <strong>أي نظام ERP</strong> (أونكس، قيود، دفترة، SAP…) بصيغ <span class="font-mono">.xlsx / .xls / .csv</span> مع تصحيح تلقائي لتواريخ إكسل المعكوسة واقتراح التركيبات الذكي.
             </p>
         </div>
 
@@ -57,11 +57,11 @@
     {{-- Dual File Uploaders Card --}}
     <div class="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-card space-y-4">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {{-- Uploader 1: Al Rajhi Bank Statement --}}
+            {{-- Uploader 1: Any Bank Statement --}}
             <div
                 @dragover.prevent="bankDragging = true"
                 @dragleave.prevent="bankDragging = false"
-                @drop.prevent="bankDragging = false; setFile('bank', $event.dataTransfer?.files?.[0])"
+                @drop.prevent="bankDragging = false; handleFileSelect('bank', $event.dataTransfer?.files?.[0])"
                 :class="bankDragging ? 'border-[#4F46E5] bg-indigo-50/50' : (bankFile ? 'border-emerald-300 bg-emerald-50/30' : 'border-dashed border-slate-300 bg-[#F8FAFC] hover:border-indigo-300')"
                 class="rounded-xl border-2 p-4 sm:p-5 transition flex flex-col justify-between gap-3"
             >
@@ -69,17 +69,18 @@
                     <div class="space-y-1 min-w-0">
                         <div class="flex items-center gap-2">
                             <span class="w-7 h-7 rounded-lg bg-indigo-100 text-[#4F46E5] inline-flex items-center justify-center text-xs font-bold shrink-0">1</span>
-                            <h2 class="text-sm font-semibold text-slate-900">كشف حساب البنك (مصرف الراجحي)</h2>
+                            <h2 class="text-sm font-semibold text-slate-900">كشف حساب البنك (أي بنك · <span class="font-mono">.xlsx / .xls / .csv</span>)</h2>
                         </div>
-                        <p class="text-xs text-slate-500">يدعم الكشف الشهري (<span class="font-mono">.xlsx</span> — عمودا تفاصيل العملية) والكشف اليومي (<span class="font-mono">.xls</span> — ملاحظات والتفاصيل).</p>
+                        <p class="text-xs text-slate-500">يدعم الراجحي، الرياض، الأهلي SNB، الإنماء، البلاد، ساب — عمودين (مدين/دائن) أو عمود مبلغ واحد (+/-).</p>
                     </div>
-                    <span x-show="report?.meta?.bank_format_label" x-cloak
+                    <span x-show="inspectingBank" x-cloak class="text-[11px] text-[#4F46E5] font-medium shrink-0">جارٍ الفحص…</span>
+                    <span x-show="!inspectingBank && (report?.meta?.bank_format_label || bankInspect?.statement_format_label)" x-cloak
                         class="px-2 py-0.5 rounded-md bg-indigo-50 text-[#4F46E5] border border-indigo-200 text-[11px] font-medium shrink-0"
-                        x-text="report?.meta?.bank_format_label"></span>
+                        x-text="report?.meta?.bank_format_label || bankInspect?.statement_format_label"></span>
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <input x-ref="bankInput" type="file" accept=".xlsx,.xls" class="hidden" @change="setFile('bank', $event.target.files?.[0])">
+                    <input x-ref="bankInput" type="file" accept=".xlsx,.xls,.csv" class="hidden" @change="handleFileSelect('bank', $event.target.files?.[0])">
 
                     <div class="min-w-0 flex-1">
                         <template x-if="bankFile">
@@ -89,7 +90,7 @@
                             </div>
                         </template>
                         <template x-if="!bankFile">
-                            <span class="text-xs text-slate-400">اسحب الملف هنا أو اضغط للاختيار</span>
+                            <span class="text-xs text-slate-400">اسحب كشف البنك هنا أو اضغط للاختيار</span>
                         </template>
                     </div>
 
@@ -104,24 +105,30 @@
                 </div>
             </div>
 
-            {{-- Uploader 2: Onyx ERP System Ledger --}}
+            {{-- Uploader 2: Any ERP System Ledger --}}
             <div
                 @dragover.prevent="systemDragging = true"
                 @dragleave.prevent="systemDragging = false"
-                @drop.prevent="systemDragging = false; setFile('system', $event.dataTransfer?.files?.[0])"
+                @drop.prevent="systemDragging = false; handleFileSelect('system', $event.dataTransfer?.files?.[0])"
                 :class="systemDragging ? 'border-[#4F46E5] bg-indigo-50/50' : (systemFile ? 'border-emerald-300 bg-emerald-50/30' : 'border-dashed border-slate-300 bg-[#F8FAFC] hover:border-indigo-300')"
                 class="rounded-xl border-2 p-4 sm:p-5 transition flex flex-col justify-between gap-3"
             >
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="w-7 h-7 rounded-lg bg-slate-900 text-white inline-flex items-center justify-center text-xs font-bold shrink-0">2</span>
-                        <h2 class="text-sm font-semibold text-slate-900">كشف حساب السيستم — أونكس (Onyx ERP)</h2>
+                <div class="flex items-start justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="w-7 h-7 rounded-lg bg-slate-900 text-white inline-flex items-center justify-center text-xs font-bold shrink-0">2</span>
+                            <h2 class="text-sm font-semibold text-slate-900">كشف حساب السيستم — ERP (<span class="font-mono">.xlsx / .xls / .csv</span>)</h2>
+                        </div>
+                        <p class="text-xs text-slate-500">يدعم أونكس ERP، قيود، دفترة، SAP وأي دفتر أستاذ يحتوي على التاريخ ومدين/دائن.</p>
                     </div>
-                    <p class="text-xs text-slate-500">كشف الحساب التفصيلي المحتوي على (التاريخ، نوع المستند، رقم المستند، البيان، رقم المرجع، مدين، دائن).</p>
+                    <span x-show="inspectingSystem" x-cloak class="text-[11px] text-[#4F46E5] font-medium shrink-0">جارٍ الفحص…</span>
+                    <span x-show="!inspectingSystem && (report?.meta?.system_format_label || systemInspect?.statement_format_label)" x-cloak
+                        class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium shrink-0"
+                        x-text="report?.meta?.system_format_label || systemInspect?.statement_format_label"></span>
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <input x-ref="systemInput" type="file" accept=".xlsx,.xls" class="hidden" @change="setFile('system', $event.target.files?.[0])">
+                    <input x-ref="systemInput" type="file" accept=".xlsx,.xls,.csv" class="hidden" @change="handleFileSelect('system', $event.target.files?.[0])">
 
                     <div class="min-w-0 flex-1">
                         <template x-if="systemFile">
@@ -131,14 +138,14 @@
                             </div>
                         </template>
                         <template x-if="!systemFile">
-                            <span class="text-xs text-slate-400">اسحب الملف هنا أو اضغط للاختيار</span>
+                            <span class="text-xs text-slate-400">اسحب كشف السيستم هنا أو اضغط للاختيار</span>
                         </template>
                     </div>
 
                     <div class="flex items-center gap-1.5 shrink-0">
                         <button type="button" @click="$refs.systemInput.click()"
                             class="px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
-                            <span x-text="systemFile ? 'تغيير الملف' : 'اختيار كشف أونكس'"></span>
+                            <span x-text="systemFile ? 'تغيير الملف' : 'اختيار كشف السيستم'"></span>
                         </button>
                         <button x-show="systemFile" x-cloak type="button" @click="clearFile('system')"
                             class="px-2 py-1.5 rounded-lg text-xs text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">✕</button>
@@ -147,10 +154,203 @@
             </div>
         </div>
 
+        {{-- Collapsible Auto-Detected Column Mapping & Editable Opening/Closing Balance Bar --}}
+        <div x-show="bankInspect || systemInspect" x-cloak class="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden">
+            <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="font-semibold text-slate-800">إعدادات أعمدة الملفين (Auto-Detected Column Mapping)</span>
+                    <span x-show="bankInspect" class="px-2 py-0.5 rounded bg-white border border-[#E2E8F0] text-[11px] text-slate-600 font-mono"
+                        x-text="`البنك: Date ${columnLetter(bankInspect, bankMapping.date)} · ${bankMapping.amount_mode === 'single' ? 'Amt ' + columnLetter(bankInspect, bankMapping.amount) : 'Dr ' + columnLetter(bankInspect, bankMapping.debit) + ' / Cr ' + columnLetter(bankInspect, bankMapping.credit)} · Desc ${columnLetter(bankInspect, bankMapping.description)}`"></span>
+                    <span x-show="systemInspect" class="px-2 py-0.5 rounded bg-white border border-[#E2E8F0] text-[11px] text-slate-600 font-mono"
+                        x-text="`السيستم: Date ${columnLetter(systemInspect, systemMapping.date)} · Dr ${columnLetter(systemInspect, systemMapping.debit)} / Cr ${columnLetter(systemInspect, systemMapping.credit)} · Desc ${columnLetter(systemInspect, systemMapping.description)}`"></span>
+                    <span x-show="(bankInspect?.date_swaps_fixed || 0) + (systemInspect?.date_swaps_fixed || 0) > 0"
+                        class="px-2 py-0.5 rounded-full bg-indigo-100 text-[#4F46E5] text-[11px] font-semibold"
+                        x-text="`✓ تصحيح ${(bankInspect?.date_swaps_fixed || 0) + (systemInspect?.date_swaps_fixed || 0)} تاريخ إكسل معكوس`"></span>
+                </div>
+                <button
+                    type="button"
+                    @click="showColumnMapper = !showColumnMapper"
+                    class="px-2.5 py-1 rounded-lg border border-[#E2E8F0] bg-white hover:border-[#4F46E5] hover:text-[#4F46E5] text-[11px] font-semibold text-slate-700 transition"
+                    x-text="showColumnMapper ? 'إخفاء تعديل الأعمدة ▲' : 'تعديل الأعمدة والأرصدة ▼'"
+                ></button>
+            </div>
+
+            <div x-show="showColumnMapper" x-cloak x-transition class="p-4 border-t border-[#E2E8F0] bg-white grid grid-cols-1 lg:grid-cols-2 gap-4 text-[11px]">
+                {{-- Bank Statement Mapping --}}
+                <div x-show="bankInspect" class="space-y-2.5 border border-slate-100 rounded-xl p-3 bg-[#F8FAFC]/60">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-[#4F46E5]" x-text="`أعمدة كشف البنك (صف الترويسة #${Number(bankMapping.header_row_index) + 1})`"></span>
+                        <select x-model="bankMapping.amount_mode" class="rounded-md border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px]">
+                            <option value="split">عمودان (مدين / دائن)</option>
+                            <option value="single">عمود مبلغ واحد (+/-)</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">التاريخ (Date)</label>
+                            <select x-model="bankMapping.date" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (bankInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <template x-if="bankMapping.amount_mode === 'split'">
+                            <div>
+                                <label class="block text-slate-500 mb-0.5">مدين / سحب (Debit)</label>
+                                <select x-model="bankMapping.debit" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                    <option value="">—</option>
+                                    <template x-for="col in (bankInspect?.columns || [])" :key="col.index">
+                                        <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                    </template>
+                                </select>
+                            </div>
+                        </template>
+                        <template x-if="bankMapping.amount_mode === 'split'">
+                            <div>
+                                <label class="block text-slate-500 mb-0.5">دائن / إيداع (Credit)</label>
+                                <select x-model="bankMapping.credit" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                    <option value="">—</option>
+                                    <template x-for="col in (bankInspect?.columns || [])" :key="col.index">
+                                        <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                    </template>
+                                </select>
+                            </div>
+                        </template>
+                        <template x-if="bankMapping.amount_mode === 'single'">
+                            <div class="col-span-2">
+                                <label class="block text-slate-500 mb-0.5">عمود المبلغ الموحّد (Amount +/-)</label>
+                                <select x-model="bankMapping.amount" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                    <option value="">—</option>
+                                    <template x-for="col in (bankInspect?.columns || [])" :key="col.index">
+                                        <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                    </template>
+                                </select>
+                            </div>
+                        </template>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">الوصف / التفاصيل</label>
+                            <select x-model="bankMapping.description" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (bankInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">ملاحظات إضافية</label>
+                            <select x-model="bankMapping.notes" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (bankInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">الرصيد (Balance)</label>
+                            <select x-model="bankMapping.balance" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (bankInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/70">
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">الرصيد الافتتاحي للبنك (Opening)</label>
+                            <input type="number" step="0.01" x-model="bankOpeningOverride" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1 font-mono text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">الرصيد الختامي للبنك (Closing)</label>
+                            <input type="number" step="0.01" x-model="bankEndingOverride" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1 font-mono text-xs">
+                        </div>
+                    </div>
+                </div>
+
+                {{-- System / ERP Ledger Mapping --}}
+                <div x-show="systemInspect" class="space-y-2.5 border border-slate-100 rounded-xl p-3 bg-[#F8FAFC]/60">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-slate-800" x-text="`أعمدة كشف السيستم ERP (صف الترويسة #${Number(systemMapping.header_row_index) + 1})`"></span>
+                        <select x-model="systemMapping.amount_mode" class="rounded-md border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px]">
+                            <option value="split">عمودان (مدين / دائن)</option>
+                            <option value="single">عمود مبلغ واحد (+/-)</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">التاريخ (Date)</label>
+                            <select x-model="systemMapping.date" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (systemInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">مدين (إيداع +)</label>
+                            <select x-model="systemMapping.debit" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (systemInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">دائن (صرف -)</label>
+                            <select x-model="systemMapping.credit" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (systemInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">البيان (Description)</label>
+                            <select x-model="systemMapping.description" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (systemInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">المرجع (Reference)</label>
+                            <select x-model="systemMapping.reference" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (systemInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">الرصيد (Balance)</label>
+                            <select x-model="systemMapping.balance" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1">
+                                <option value="">—</option>
+                                <template x-for="col in (systemInspect?.columns || [])" :key="col.index">
+                                    <option :value="col.index" x-text="`${col.letter}: ${col.label}`"></option>
+                                </template>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/70">
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">الرصيد الافتتاحي للسيستم (Opening)</label>
+                            <input type="number" step="0.01" x-model="systemOpeningOverride" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1 font-mono text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 mb-0.5">الرصيد الختامي للسيستم (Closing)</label>
+                            <input type="number" step="0.01" x-model="systemEndingOverride" class="w-full rounded-md border border-[#E2E8F0] bg-white px-2 py-1 font-mono text-xs">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 border-t border-slate-100">
             <div class="text-xs text-slate-500">
                 <span class="font-medium text-slate-700">قواعد المحرك:</span>
-                مطابقة تامة (نفس اليوم) ➔ فارق تسوية (<span class="font-mono">±3</span> أيام) ➔ مطابقة مجمّعة (<span class="font-mono">Batch ±1</span> يوم) ➔ تصنيف الفروقات المحاسبية الخمسة.
+                مطابقة تامة بالأجهزة والمراجع (نفس اليوم) ➔ فارق تسوية (<span class="font-mono">±4</span> أيام) ➔ مطابقة مجمّعة (<span class="font-mono">Batch ±1</span> يوم) ➔ تصنيف الفروقات المحاسبية الخمسة.
             </div>
             <button
                 type="button"
@@ -235,8 +435,11 @@
                         <p class="text-[11px] text-slate-500">تُحدَّث الأرقام تلقائياً ولحظياً عند أي ربط يدوي أو فك ربط.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span x-show="(report.meta?.bank_date_swaps_fixed || 0) + (report.meta?.system_date_swaps_fixed || 0) > 0"
+                            class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold tabular-nums"
+                            x-text="`تواريخ مصححة: ${(report.meta?.bank_date_swaps_fixed || 0) + (report.meta?.system_date_swaps_fixed || 0)}`"></span>
                         <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium tabular-nums" x-text="`تامة: ${report.stats.pass1_exact_count}`"></span>
-                        <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-[#4F46E5] font-medium tabular-nums" x-text="`±3 أيام: ${report.stats.pass2_tolerance_count}`"></span>
+                        <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-[#4F46E5] font-medium tabular-nums" x-text="`±4 أيام: ${report.stats.pass2_tolerance_count}`"></span>
                         <span class="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 font-medium tabular-nums" x-text="`مجمّعة Batch: ${report.stats.pass3_batch_count}`"></span>
                         <span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-medium tabular-nums" x-text="`يدوية: ${manualMatchCount()}`"></span>
                     </div>

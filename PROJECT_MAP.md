@@ -1,6 +1,6 @@
 # PROJECT_MAP.md — ClickUp Core Clone (Modular Monolith)
 
-> **آخر تحديث:** 2026-12-06  
+> **آخر تحديث:** 2026-12-08  
 > **النطاق المعتمد (Locked Scope):** Hierarchy + Multi-Views (List, Kanban, Calendar, Gantt) + Assigned Comments & Proofing + Time Tracking (معزولة لكل Workspace عبر `BelongsToWorkspace`) + Unified **Tools** Domain (8 أدوات تشغيلية ومحاسبية **مشتركة عالمياً** بين جميع المستخدمين المسجلين مع تتبع `created_by`/`updated_by`).
 
 ---
@@ -52,7 +52,7 @@ app/
 │   └── Tools/                      # النطاق 5: مركز الأدوات المشترك عالمياً (Global Financial & Retail Ops — auth only)
 │       ├── Traits/                 # TracksToolAuthor (auto created_by / updated_by attribution)
 │       ├── Models/                 # ToolBranch, ToolDevice, ToolCashierUser, ToolTransaction, ToolCashierInput, ToolCashierAudit, ToolAccountingEntry, ToolMetric, ToolBranchMetric (Global — NO BelongsToWorkspace)
-│       ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction, AlRajhiBankStatementParser, ExportBankCommissionAction, BankReconciliationParser, BankReconciliationAction, ExportBankReconciliationAction, VendorLedgerNormalizer, VendorReconciliationAction, ExportVendorReconciliationAction
+│       ├── Actions/                # GenerateAccountingEntriesAction, SeedWorkspaceToolsDefaultsAction, ImportBeetJsonSnapshotAction, AlRajhiBankStatementParser, ExportBankCommissionAction, UniversalStatementParser, BankReconciliationAction, ExportBankReconciliationAction, VendorLedgerNormalizer, VendorReconciliationAction, ExportVendorReconciliationAction
 │       ├── Services/               # SpreadsheetService (PhpSpreadsheet import/RTL Excel exports), ToolsViewContext
 │       └── Controllers/            # ToolsHubController, CashierInputController, TransactionImportController, BalanceAuditController, AccountingExportController, BranchDirectoryController, BranchMetricController, BankReconciliationController, VendorReconciliationController
 ├── Http/
@@ -68,7 +68,7 @@ app/
 
 resources/
 ├── js/
-│   ├── app.js                      # Lean Alpine.js entry (~82.4 kB, zero WebSocket vendor chunk)
+│   ├── app.js                      # Lean Alpine.js entry (~84.2 kB, zero WebSocket vendor chunk)
 │   ├── support/                    # activityFormatter.js
 │   ├── components/                 # listWorkspaceComponent (7s Smart Delta-Polling), workspaceMembersComponent, workspaceActivityComponent, toolsShellComponent
 │   ├── tools/                      # reconciliation-workspace.js (Shared Alpine.js engine: Smart Subset-Sum, Quick Filters, Audit Notes & Instant Undo)
@@ -208,7 +208,7 @@ resources/
 | `GET/POST` | `/tools/accounting-exports` | توليد ومعاينة قيود الشبكة والكاش ERP (22 عموداً) وتصدير Excel للقيود وجرد الصناديق (`?export=...`) |
 | `GET/POST/PATCH/DELETE` | `/tools/branch-directory` | إدارة الفروع وأجهزة نقاط البيع (`devices`) وربط أرقام الكاشيرات (`cashier-users`) |
 | `GET/POST/DELETE` | `/tools/branch-metrics` | إدخال يومي لمؤشرات أداء الفروع وإدارة المقاييس وتصدير تقارير Excel مفلترة بالتاريخ |
-| `GET/POST` | `/tools/bank-reconciliation` (+ `/analyze`, `/export-statement`, `/export-onyx`) | مذكرة التسوية البنكية الذكية (4-Pass CPA Engine) بين كشف أونكس ERP وكشف مصرف الراجحي (الشهري واليومي) + الربط اليدوي التفاعلي + تصدير مذكرة التسوية (7 أوراق Excel) وتصدير قيود التسوية لأونكس (22 عموداً) |
+| `GET/POST` | `/tools/bank-reconciliation` (+ `/inspect`, `/analyze`, `/export-statement`, `/export-onyx`) | محرك التسوية البنكية الموحّد (Universal Multi-Bank & Multi-ERP · 4-Pass CPA Engine) لأي بنك سعودي/دولي (الراجحي، الرياض، الأهلي SNB، الإنماء، البلاد، ساب) × أي ERP (أونكس، قيود، دفترة، SAP) مع كشف الأعمدة التلقائي وتصحيح تواريخ إكسل المعكوسة والربط اليدوي التفاعلي وتصدير المذكرة (7 أوراق) وقيود أونكس (22 عموداً) |
 | `GET/POST` | `/tools/vendor-reconciliation` (+ `/inspect`, `/analyze`, `/export-statement`, `/export-onyx`) | مطابقة كشوف الموردين الذكية (Adaptive 4-Pass CPA Engine) بين دفتر أونكس ERP وأي كشف مورد خارجي (`.xlsx/.xls/.csv` عربي/إنجليزي، عمودان أو عمود مبلغ واحد، كشف تلقائي للأعمدة وعكس القطبية) + الربط اليدوي + تصدير مذكرة المورد (6 أوراق Excel) وتصدير قيود التسوية لأونكس (22 عموداً) |
 
 ---
@@ -220,6 +220,8 @@ resources/
 ---
 
 ## 7. [DELIVERY_LOG] — المراحل المكتملة والمُتحقق منها
+
+- [x] **Universal Multi-Bank & Multi-ERP Reconciliation Engine (`tools/bank-reconciliation` — `Tools` Domain, Global Shared):** ترقية أداة التسوية البنكية بالكامل إلى محرك موحّد يدعم أي بنك سعودي/دولي (الراجحي، الرياض، الأهلي SNB، الإنماء، البلاد، ساب...) مقابل أي نظام ERP (أونكس، قيود، دفترة، SAP...) بصيغ `.xlsx/.xls/.csv` + استبدال `BankReconciliationParser` (حُذف نظيفاً بدون مخلفات) بـ `UniversalStatementParser` (مسح أول 30 صفاً بكشف ذكي ثنائي اللغة للعناوين المدمجة وأعمدة الوصف المتعددة وعمود المبلغ الواحد بإشارة مع الحفاظ على التوافق الكامل مع تنسيقي الراجحي Format A/B + دالة `normalizeStatementDates()` لإصلاح خطأ تبديل إكسل `DD/MM/YYYY ↔ MM/DD/YYYY` تلقائياً حسب الشهر السائد مع تسجيل `Log::info` + التصنيف العالمي للرسوم والعمولات والضرائب `عمولة/رسوم/مدين التاجر/ضريبة/Fee/Charge/Commission/VAT` بحدود الكلمات لمنع التطابق الخاطئ) + ترقية `BankReconciliationAction` لإعطاء أولوية لأرقام أجهزة نقاط البيع (8 أرقام) والمراجع في Pass 1 وتوسيع نافذة التسوية في Pass 2 إلى `±4 أيام` + إضافة مسار `POST /tools/bank-reconciliation/inspect` ودعم تجاوز الأعمدة والأرصدة الافتتاحية/الختامية في `BankReconciliationController` + إضافة شريط **"إعدادات أعمدة الملفين (Auto-Detected Column Mapping)"** القابل للطي مع حقول الأرصدة في `bank-reconciliation.blade.php` و`reconciliation-workspace.js` + تضمين `window.reconciliationWorkspace` و`Alpine.data('reconciliationWorkspace', ...)` قبل `Alpine.start()` وتتبع `public/build/` في Git للنشر المباشر على الاستضافة المشتركة + التحقق بـ TDD في `UniversalBankReconciliationTest` (76/76 اختبار مُنفّذ ناجح — 1138 assertion + بناء Vite بـ `app.js` حجم `84.23 kB`).
 
 - [x] **Manual Reconciliation Productivity Suite (`tools/bank-reconciliation` & `tools/vendor-reconciliation` — Shared DRY Architecture):** استخراج منطق مساحة العمل المشتركة إلى وحدة قابلة لإعادة الاستخدام `resources/js/tools/reconciliation-workspace.js` (مُسجلة كـ `Alpine.data('reconciliationWorkspace')` في `app.js`) مع قوالب Blade مشتركة (`reconciliation-pairing-dock.blade.php` و`reconciliation-quick-filters.blade.php`) وإزالة أكثر من 500 سطر مكرر + تنفيذ **1) اقتراح التركيبات الذكي (`findSmartSubsetMatch`)**: فحص لحظي لأفضل 60 حركة مقابلة خلال `±30 يوماً` لتركيبات من 2 إلى 5 حركات يطابق مجموعها المبلغ المحدد (`abs < 0.01`) مع تظليل نبضي وشارة `✨ مقترح` وشريط عائم وزر `قبول الربط المقترح` + **2) الفلاتر السريعة بنقرة واحدة**: `نفس المبلغ`، `تقريب ±1 ريال`، `نفس الأسبوع (±7 أيام)`، و`إعادة ضبط الفلاتر` مع عدّاد فوري + **3) توثيق ملاحظة التسوية وفك الربط الفوري (`Undo`)**: حقل `ملاحظة الربط / السبب` وشارات مميزة `ربط يدوي (Manual)` مقابل `آلي (Auto)` وزر `فك الربط (Undo)` على جميع المجموعات (الآلية واليدوية) مع إعادة الصفوف لتصنيفاتها الأصلية وإعادة حساب التوازن لحظياً + ترقية `ExportBankReconciliationAction` و`ExportVendorReconciliationAction` لإدراج عمودي `نوع المطابقة (Auto / Manual)` و`ملاحظة التسوية` وتسجيل الإحصاءات في `Log::info` + التحقق بـ TDD في `ReconciliationProductivityFeaturesTest` واختبارات Node للخوارزميات (72/72 اختبار مُنفّذ ناجح — 1089 assertion + بناء Vite بـ `app.js` حجم `82.44 kB`).
 
